@@ -8,6 +8,7 @@ import { ACCIDENT_TYPES, getAccidentType, emptyRca, accidentHighEnergy, accident
 import { emptyAip } from './aip.js';
 import { newStep, newFinding, oleFindings } from './ole.js';
 import * as sync from './sync.js';
+import { remarkForSection, ebsNote, scenarioFor, rcaFromScenario, actionForRoot, oleContentFor } from './seedContent.js';
 
 // ---------------------------------------------------------------------------
 // Factories
@@ -462,7 +463,8 @@ export async function seedDemoData() {
     };
     v.technical = { installationType: rand(['MR (Machine Room)', 'MRL (Machine Room-Less)']), tractionType: rand(['EG (one speed)', 'VF (variable frequency drive)']) };
 
-    // Answer each item; mostly conform with some variabilities.
+    // Answer each item; mostly conform with some variabilities. Variability
+    // remarks are realistic and tied to the section theme (role-play ready).
     for (const sec of t.sections) {
       if (sec.kind === 'open') continue;
       v.responses[sec.id] = {};
@@ -471,7 +473,7 @@ export async function seedDemoData() {
         const answer = roll < 0.12 ? 'variability' : roll < 0.2 ? 'na' : 'conform';
         v.responses[sec.id][it.id] = {
           answer,
-          remark: answer === 'variability' ? 'Observed deviation discussed with the technician on site.' : '',
+          remark: answer === 'variability' ? remarkForSection(sec.title, rand) : '',
           photos: [],
         };
       }
@@ -492,7 +494,7 @@ export async function seedDemoData() {
           controlType: controlled ? rand(['engineering', 'engineering', 'administrative', 'ppe']) : rand(['administrative', 'ppe']),
           controlCondition: controlled ? 'works' : rand(['inadequate', 'unreliable', 'not_working', 'absent']),
           controlInPlace: controlled ? 'conform' : 'variability',
-          notes: '', photos: [],
+          notes: ebsNote(eid, controlled), photos: [],
         });
       }
     }
@@ -507,8 +509,8 @@ export async function seedDemoData() {
         const st = rand(['Open', 'Open', 'In progress', 'Implemented', 'Closed']);
         const due = new Date(Date.now() + (Math.floor(Math.random() * 40) - 15) * 86400000).toISOString().slice(0, 10);
         const a = newAction(v, {
-          title: vr.section,
-          description: vr.item,
+          title: 'Close variability: ' + (vr.item || vr.section).slice(0, 60),
+          description: (vr.remark || vr.item) + ' [' + vr.section + ', visit at ' + (v.general.city || '') + ']',
           type: rand(['Training', 'Learning', 'Risk elimination']),
           priority: rand(['High', 'Medium', 'Low']),
           status: st,
@@ -562,25 +564,42 @@ async function seedOles(rand, observers, cities) {
     ];
     o.prepNotes = 'Review the standard procedure and recent events related to this task before the session.';
 
-    const names = stepNames[task] || stepNames.default;
+    const content = oleContentFor(task);
+    const names = (content && content.steps) || stepNames[task] || stepNames.default;
     o.steps = names.map((n, idx) => ({ id: newStep(idx).id, order: idx, name: n, description: '' }));
 
-    // findings on steps + outside the swimlane
-    const nFind = 2 + Math.floor(Math.random() * 4);
-    for (let k = 0; k < nFind; k++) {
-      const outside = Math.random() < 0.3;
-      const step = outside ? null : rand(o.steps);
-      const f = newFinding(outside ? null : step.id);
-      const isVar = Math.random() < 0.6;
-      f.description = outside
-        ? rand(['Tooling not standardized across crews', 'Procedure unclear for this site layout', 'Time pressure from scheduling'])
-        : rand(['Step done differently than the procedure', 'Workaround used to save time', 'Control hard to apply in this position', 'Extra effort needed due to access']);
-      f.fourD = [rand(fourDIds), ...(Math.random() < 0.3 ? [rand(fourDIds)] : [])].filter((v, idx, arr) => arr.indexOf(v) === idx);
-      f.variability = isVar;
-      f.variabilityDesc = isVar ? 'Observed deviation from the standard discussed with the crew.' : '';
-      f.location = rand(locs);
-      f.severity = rand(['Low', 'Medium', 'High']);
-      o.findings.push(f);
+    if (content) {
+      // Realistic, task-specific findings on steps + systemic (outside swimlane).
+      for (const fc of content.findings) {
+        const step = rand(o.steps);
+        const f = newFinding(step.id);
+        f.description = fc.d; f.fourD = fc.fourD.slice(); f.variability = !!fc.var;
+        f.variabilityDesc = fc.var ? (fc.vd || '') : ''; f.location = fc.loc; f.severity = fc.sev;
+        o.findings.push(f);
+      }
+      for (const fc of content.outside) {
+        const f = newFinding(null);
+        f.description = fc.d; f.fourD = fc.fourD.slice(); f.variability = !!fc.var;
+        f.variabilityDesc = fc.var ? (fc.vd || '') : ''; f.location = ''; f.severity = fc.sev;
+        o.findings.push(f);
+      }
+      o.survey = { rating: content.survey.rating, learned: content.survey.learned, improve: content.survey.improve };
+      o.prepNotes = 'Reviewed the standard procedure and recent events for "' + task + '" with the crew before the session; focus on where real work deviates from the standard.';
+    } else {
+      const nFind = 2 + Math.floor(Math.random() * 4);
+      for (let k = 0; k < nFind; k++) {
+        const outside = Math.random() < 0.3;
+        const step = outside ? null : rand(o.steps);
+        const f = newFinding(outside ? null : step.id);
+        const isVar = Math.random() < 0.6;
+        f.description = outside ? 'Systemic gap identified during the session.' : 'Step done differently than the procedure.';
+        f.fourD = [rand(fourDIds)];
+        f.variability = isVar;
+        f.variabilityDesc = isVar ? 'Observed deviation from the standard discussed with the crew.' : '';
+        f.location = rand(locs);
+        f.severity = rand(['Low', 'Medium', 'High']);
+        o.findings.push(f);
+      }
     }
 
     await store.saveOle(o);
@@ -591,8 +610,8 @@ async function seedOles(rand, observers, cities) {
         const st = o.status === 'closed' ? rand(['Implemented', 'Closed']) : rand(['Open', 'Open', 'In progress', 'Implemented']);
         const due = new Date(when.getTime() + (15 + Math.floor(Math.random() * 45)) * 86400000).toISOString().slice(0, 10);
         const a = newOleAction(o, f, {
-          title: rand(['Update the procedure', 'Standardize the tooling', 'Add a quick reference card', 'Retrain the crew', 'Improve access/setup']),
-          description: 'Action from OLE ' + o.refNo + ' (finding: ' + f.description.slice(0, 40) + '…)',
+          title: rand(['Update the procedure/standard', 'Standardize the tooling', 'Add a quick-reference card', 'Retrain the crew on the step', 'Improve access / setup', 'Escalate the systemic gap']),
+          description: 'From ' + o.refNo + ' (' + task + '). Finding: ' + f.description + (f.variability && f.variabilityDesc ? ' — variability: ' + f.variabilityDesc : ''),
           type: rand(['Learning', 'Risk elimination', 'Training']),
           priority: f.severity === 'High' ? 'High' : rand(['High', 'Medium', 'Low']),
           status: st,
@@ -607,22 +626,20 @@ async function seedOles(rand, observers, cities) {
 }
 
 async function seedAccidents(rand, observers, cities) {
-  const energies = ['gravity', 'motion', 'electrical', 'mechanical', 'pressure'];
   const types = ACCIDENT_TYPES.map((t) => t.id);
   const methods = ['five_whys', 'fishbone', 'tripod', 'taproot', ''];
   const persons = ['A. Santos', 'P. Novak', 'R. Costa', 'M. Yilmaz', 'K. Tanaka', 'J. Fischer'];
-  const descByType = {
-    he_sif: 'Technician fell from car roof during access; serious injury sustained.',
-    serious_near_miss: 'Counterweight moved unexpectedly while technician was in the pit; no contact.',
-    sif_exposure: 'Technician accessed hoistway with no STOP applied and no secondary safety device.',
-    safeguard_worked: 'Car started to move but the engaged Wurtec block stopped it; no injury.',
-    low_energy_sif: 'Hand caught between door panels causing a finger fracture.',
-    low_severity: 'Minor tooling left in machine room; housekeeping issue, no harm.',
+
+  const zoneForEnergy = (eid, cls) => {
+    if ((cls || '').includes('escalator')) return 'escalator';
+    if (eid === 'electrical') return 'machine_room';
+    return rand(['car_top', 'shaft_pit', 'machine_room']);
   };
 
   for (let i = 0; i < 16; i++) {
     const type = rand(types);
     const t = getAccidentType(type);
+    const sc = scenarioFor(type, rand);            // full realistic narrative + causal chain
     const [city, branch, addr, region] = rand(cities);
     const [lead] = rand(observers);
     const daysAgo = Math.floor(Math.random() * 160);
@@ -635,75 +652,67 @@ async function seedAccidents(rand, observers, cities) {
     acc.updatedAt = acc.createdAt;
     acc.reportedBy = rand(persons);
     acc.location = { site: addr, city, zone: branch, region, branch, address: addr };
-    acc.category = rand(['Injury / illness', 'Near miss', 'Dangerous occurrence', 'Property / equipment damage']);
-    acc.injuredPerson = rand(persons);
-    acc.role = rand(['Technician', 'Apprentice', 'Supervisor']);
-    acc.employeeType = rand(['Schindler', 'Subcontractor']);
+    acc.category = sc.nature === 'None'
+      ? rand(['Near miss', 'Dangerous occurrence'])
+      : rand(['Injury / illness', 'Injury / illness', 'Dangerous occurrence']);
+    acc.injuredPerson = sc.nature === 'None' ? '' : rand(persons);
+    acc.role = rand(['Technician', 'Technician', 'Apprentice', 'Supervisor']);
+    acc.employeeType = rand(['Schindler', 'Schindler', 'Subcontractor']);
     acc.workType = rand(['New installation (NI)', 'Existing installation / Maintenance (EI)', 'Modernization (MOD)']);
     acc.equipmentNumber = 'EQ' + (200000 + Math.floor(Math.random() * 9999));
-    acc.bodyPart = rand(['Hand / fingers', 'Back', 'Head', 'Leg', 'Multiple']);
-    acc.injuryNature = t.sif ? rand(['Fracture', 'Crush', 'Amputation']) : rand(['None', 'Bruise / contusion', 'Cut / laceration']);
-    acc.energyTypes = [...new Set([rand(energies), ...(Math.random() < 0.4 ? [rand(energies)] : [])])];
-    acc.highEnergy = t.highEnergy != null ? t.highEnergy : Math.random() < 0.5;
-    acc.directControlPresent = t.control != null ? t.control : Math.random() < 0.5;
+    acc.bodyPart = sc.bodyPart;
+    acc.injuryNature = sc.nature;
+    acc.energyTypes = sc.energies.slice();
+    acc.highEnergy = sc.highEnergy;
+    acc.directControlPresent = sc.control;
     acc.energy = acc.energyTypes.map((id) => ({
-      energyId: id, present: true, dangerZone: rand(DANGER_ZONES).id, highEnergy: acc.highEnergy,
+      energyId: id, present: true, dangerZone: zoneForEnergy(id, sc.accidentClass), highEnergy: acc.highEnergy,
       directControl: acc.directControlPresent, controlType: acc.directControlPresent ? 'engineering' : 'administrative',
       controlCondition: acc.directControlPresent ? 'works' : rand(['absent', 'not_working', 'inadequate']),
-      controlInPlace: acc.directControlPresent ? 'conform' : 'variability', notes: '', photos: [],
+      controlInPlace: acc.directControlPresent ? 'conform' : 'variability', notes: ebsNote(id, acc.directControlPresent), photos: [],
     }));
-    acc.description = descByType[type] || 'Incident under review.';
-    acc.immediateActions = 'Area secured, work stopped, supervisor and safety team notified.';
+    acc.description = sc.desc;
+    acc.immediateActions = sc.immediate;
     acc.aip = emptyAip();
-    acc.aip.incidentDefinition = t.sif ? rand(['Fatality (FAT)', 'Severe injury', 'Injury']) : rand(['Near miss (NM)', 'Unsafe act', 'Unsafe condition', 'Injury']);
-    acc.aip.equipmentType = rand(['Elevator', 'Elevator', 'Escalator']);
-    acc.aip.accidentClass = acc.aip.equipmentType === 'Escalator' ? rand(['Fall on steps', 'Squeeze finger', 'Pulled in', 'Malfunction']) : rand(['Fall from height', 'Crushed by car', 'Hit by door', 'Entrapment', 'Electrocution']);
-    acc.aip.severityRating = t.sif ? rand(['Serious', 'Fatality']) : rand(['None', 'Minor', 'Moderate']);
+    acc.aip.incidentDefinition = t.sif ? rand(['Fatality (FAT)', 'Severe injury', 'Injury'])
+      : sc.nature === 'None' ? rand(['Near miss (NM)', 'Unsafe act', 'Unsafe condition']) : 'Injury';
+    acc.aip.equipmentType = sc.equipmentType;
+    acc.aip.accidentClass = sc.accidentClass;
+    acc.aip.severityRating = t.sif ? rand(['Serious', 'Fatality']) : sc.nature === 'None' ? 'None' : rand(['Minor', 'Moderate']);
     acc.aip.business = rand(['NI', 'EI', 'MOD', 'REP']);
     acc.aip.process = rand(['NI', 'EI', 'Repair', 'MOD', 'SAIS']);
-    acc.aip.personType = rand(['Employee', 'Subcontractor', 'User']);
+    acc.aip.personType = acc.employeeType === 'Subcontractor' ? 'Subcontractor' : 'Employee';
     acc.aip.product.buildingType = rand(['Residential', 'Commercial', 'Hotel', 'Mall', 'Hospital']);
     acc.aip.product.manufacturer = 'Schindler';
-    acc.aip.product.traction = rand(['Rope', 'Hydraulic']);
-    if (Math.random() < 0.25) acc.aip.involvedBodies = [rand(['Police', 'Ambulance', 'Authority'])];
+    acc.aip.product.traction = acc.energyTypes.includes('pressure') ? 'Hydraulic' : rand(['Rope', 'Rope', 'Hydraulic']);
+    if (t.sif && Math.random() < 0.6) acc.aip.involvedBodies = [rand(['Ambulance', 'Authority', 'Police'])];
     acc.investigationLead = lead;
     acc.methodology = acc.status === 'closed' || acc.status === 'investigation' ? rand(methods.filter(Boolean)) : rand(methods);
 
-    // Populate a light RCA for the chosen methodology.
-    if (acc.methodology === 'five_whys') {
-      acc.rca.five_whys = { problem: acc.description, branches: [
-        { factor: 'Procedure step skipped', whys: ['Procedure step skipped', 'Time pressure on site', 'Crew under-resourced', 'Planning did not allocate enough time'], root: 'Planning standard not enforced' },
-        { factor: 'Secondary safety device not used', whys: ['Device not applied', 'Crew not briefed on the step', 'Supervision gap'], root: 'Supervision standard gap' },
-      ] };
-      acc.rootCauses = 'Planning standard not enforced; supervision standard gap';
-    } else if (acc.methodology === 'fishbone') {
-      acc.rca.fishbone.effect = acc.description;
-      acc.rca.fishbone.causes.People = ['Inadequate supervision', 'Fatigue'];
-      acc.rca.fishbone.causes.Method = ['Procedure not followed'];
-      acc.rca.fishbone.causes.Machine = ['Guard missing'];
-      acc.rootCauses = 'Procedure not followed; supervision gap';
-    } else if (acc.methodology === 'tripod') {
-      acc.rca.tripod = { agent: 'Gravity / moving car', event: acc.description, target: 'Technician',
-        barriers: [{ desc: 'Secondary safety device (STOP/block)', active: 'Not applied before access', precondition: 'Time pressure', latent: 'Planning & supervision standard gaps' }] };
-      acc.rootCauses = 'Latent: planning & supervision standard gaps';
-    } else if (acc.methodology === 'taproot') {
-      acc.rca.taproot = { events: ['Work scheduled', 'Crew accessed hoistway', 'Energy released'],
-        factors: [{ desc: 'Secondary safety device not used', category: 'Procedures', root: 'Procedure not enforced' }, { desc: 'Crew not briefed', category: 'Training', root: 'Training gap' }] };
-      acc.rootCauses = 'Procedures not enforced; training gap';
+    // Populate the RCA from the scenario's causal chain so the investigation
+    // always matches the narrative, in whichever methodology was chosen.
+    if (acc.methodology) {
+      const built = rcaFromScenario(acc.methodology, sc);
+      if (built[acc.methodology]) acc.rca[acc.methodology] = built[acc.methodology];
+      acc.rootCauses = built.rootCauses || '';
     }
 
     await store.saveAccident(acc);
 
-    // Corrective/preventive actions with owners & deadlines.
-    const nActions = 1 + Math.floor(Math.random() * 3);
-    for (let k = 0; k < nActions; k++) {
-      const st = acc.status === 'closed' ? rand(['Implemented', 'Closed']) : rand(['Open', 'Open', 'In progress', 'Implemented']);
+    // Corrective/preventive actions — one per identified root cause, so the
+    // action tracker tells a coherent story back to the investigation.
+    const roots = [...new Set(sc.factors.map((f) => f.root))];
+    for (let k = 0; k < roots.length; k++) {
+      const tmpl = actionForRoot(roots[k]);
+      const st = acc.status === 'closed' ? rand(['Implemented', 'Closed'])
+        : acc.status === 'investigation' ? rand(['Open', 'In progress', 'In progress', 'Implemented'])
+        : rand(['Open', 'Open', 'In progress']);
       const due = new Date(when.getTime() + (15 + Math.floor(Math.random() * 50)) * 86400000).toISOString().slice(0, 10);
       const a = newAccidentAction(acc, {
-        title: rand(['Reinforce secondary safety device rule', 'Retrain crew on hoistway access', 'Review planning time allocation', 'Add physical guard', 'Update JHA for task']),
-        description: 'Corrective action arising from investigation of ' + acc.refNo + '.',
-        type: rand(['Corrective', 'Preventive', 'Training']),
-        priority: t.sif ? 'High' : rand(['High', 'Medium', 'Low']),
+        title: tmpl.title,
+        description: tmpl.desc + ' (Root cause from ' + acc.refNo + ': ' + roots[k] + '.)',
+        type: /retrain|training|brief/i.test(tmpl.title) ? 'Training' : rand(['Corrective', 'Preventive']),
+        priority: t.sif ? 'High' : k === 0 ? rand(['High', 'Medium']) : rand(['Medium', 'Low']),
         status: st,
         owner: rand(['L. Romano', 'S. Becker', 'D. Alvarez', acc.investigationLead]),
         dueDate: due,

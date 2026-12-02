@@ -2,7 +2,7 @@
 // Network-first means: when online, always fetch the latest from the network
 // (so users never get a stale build); when offline, fall back to the cache.
 
-const CACHE = 'sh-tool-v31';
+const CACHE = 'sh-tool-v33';
 const ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const ASSETS = [
   './js/install.js',
   './js/db.js',
   './js/store.js',
+  './js/seedContent.js',
   './js/utils.js',
   './js/icons.js',
   './js/charts.js',
