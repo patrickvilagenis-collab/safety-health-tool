@@ -415,3 +415,170 @@ export const OLE_CONTENT = {
 export function oleContentFor(task) {
   return OLE_CONTENT[task] || null;
 }
+
+// ---------------------------------------------------------------------------
+// 5) Mini OLE visits — coherent free-text answers (the open questions)
+// ---------------------------------------------------------------------------
+export const MINI_OLE_CASES = [
+  {
+    task: 'Landing-door lock adjustment on a 6-stop MRL lift (EI maintenance).',
+    procedure: 'conform', procRemark: '',
+    hasVar: true, varRemark: 'The procedure adjusts from the landing; in practice the technician adjusts from the car roof because the lock is easier to reach from above.',
+    performed: 'The technician takes inspection control from the car roof, stops level with the lock, checks the engagement depth with a feeler gauge and adjusts the roller. He re-tests from the landing afterwards. The written method assumes two people; he normally works alone and compensates by re-testing each floor twice.',
+    fourD: 'DIFFICULT: reaching the lock on the top floor with limited headroom. DIFFERENT: adjusting from the car roof instead of the landing. He solves it by parking the car 40 cm lower and using a short ratchet.',
+    repercussion: 'Mixed. Positive for quality (better view of the engagement), negative for efficiency (double re-test) and a safety exposure on the top floor because of the reduced headroom.',
+  },
+  {
+    task: 'Monthly maintenance visit sequence on a hydraulic lift in a residential building.',
+    procedure: 'conform', procRemark: '',
+    hasVar: true, varRemark: 'The checklist order is machine room → car → pit. The technician starts in the pit because the caretaker is only available first thing to open the basement.',
+    performed: 'He inverts the sequence to fit building access, so the oil-level check happens at the end instead of the start. He keeps a personal note to make sure no step is forgotten when the order changes.',
+    fourD: 'DUMB: the checklist app forces the standard order, so he ticks items from memory at the end. DIFFERENT: the sequence changes building by building.',
+    repercussion: 'Negative for quality of the record (items ticked from memory), neutral for safety. Efficiency improves because he avoids waiting for basement access.',
+  },
+  {
+    task: 'Escalator comb-plate replacement in a shopping centre before opening hours.',
+    procedure: 'variability', procRemark: 'The instruction available on site was for the previous comb-plate model; the fixing pattern is different.',
+    hasVar: true, varRemark: 'Barriers were placed at the bottom landing only; the top landing was left open because the centre was still closed.',
+    performed: 'Two technicians isolate the escalator, remove the damaged segment and fit the new one, checking the tooth mesh with the step. Because the drawing did not match, they used the old segment as a template for the fixing positions.',
+    fourD: 'DANGEROUS: the top landing was not barriered while the step band was exposed. DIFFICULT: aligning the teeth without the right drawing.',
+    repercussion: 'Negative for safety (unbarriered landing) and for efficiency (about 25 extra minutes). Quality was acceptable after a second alignment check.',
+  },
+  {
+    task: 'Guide-rail alignment on a new installation, floors 3 to 5.',
+    procedure: 'conform', procRemark: '',
+    hasVar: false, varRemark: '',
+    performed: 'The crew works from the installation platform, aligning each bracket with the laser and plumb line, then torques the clips in sequence. They follow the method statement closely and record each measurement.',
+    fourD: 'DIFFICULT: holding the rail gauge while torquing at arm\'s length. The crew made a small magnetic holder for the gauge, which works well and is worth sharing.',
+    repercussion: 'Positive for quality and efficiency. The magnetic gauge holder is a good practice that other crews could adopt.',
+  },
+  {
+    task: 'Passenger-release drill with the building\'s security staff.',
+    procedure: 'conform', procRemark: '',
+    hasVar: true, varRemark: 'The release instructions in the machine room are in German only; the security staff on night shift read English and Turkish.',
+    performed: 'The technician walks the security team through locating the car, isolating the supply, releasing the brake in steps and opening the landing door with the emergency key. He translates the posted instructions verbally as he goes.',
+    fourD: 'DUMB: instructions posted in a language most of the staff cannot read. DANGEROUS: one guard tried to open the landing door before the car was confirmed level.',
+    repercussion: 'Negative for safety if the drill were real. A multilingual instruction card would remove the dependency on the technician being present.',
+  },
+  {
+    task: 'Car-top access and inspection run on an MRL lift with a low-headroom shaft.',
+    procedure: 'conform', procRemark: '',
+    hasVar: true, varRemark: 'The procedure requires the balustrade raised before moving; with this headroom the balustrade cannot be fully raised at the top floor.',
+    performed: 'The technician takes inspection control, raises the balustrade and travels up. Two metres below the top he stops, folds the balustrade and continues crouched, relying on the top-of-shaft limit and his own judgement.',
+    fourD: 'DANGEROUS: travelling with the balustrade folded near the shaft head. DIFFICULT: working crouched at the top floor.',
+    repercussion: 'Negative for safety. This is a design constraint of the shaft, not a behaviour issue, and needs an engineered answer (pre-set stop or refuge marking).',
+  },
+];
+
+const OPEN_CONCERNS = [
+  'Pit access: the ladder is fixed on the hinge side of the door, so you have to lean across the opening to reach it.',
+  'The machine room is shared with the building\'s water pumps; the floor is often damp near the controller.',
+  'Other trades are still working in the shaft area on this site and storing material on the landings.',
+  'The car-top anchor point is not marked, and each technician clips somewhere different.',
+  'Headroom at the top floor is very limited for car-top work; the refuge space is tight.',
+  'Lighting in the shaft is poor between floors 2 and 4, which makes inspecting the rail brackets slow.',
+];
+const OPEN_QUALITY = [
+  'Deliver the door panels pre-adjusted from the factory; most re-work on site is coupler alignment.',
+  'Give us the shaft survey before the material arrives, so brackets and screens are cut to the real dimensions.',
+  'A shorter, photo-based checklist for the monthly visit would be filled in more honestly than the long one.',
+  'Plan two technicians for the first visit after handover; that is when most adjustment issues appear.',
+  'Keep one standard location for the recall switch and label it on every controller variant.',
+  'Share good practices between branches; small tools made by crews (gauge holders, lock templates) never leave the site.',
+];
+
+// Free-text answer for an open checklist item.
+export function openAnswer(itemText, mini, rand) {
+  const t = (itemText || '').toLowerCase();
+  if (mini) {
+    if (t.includes('task observed')) return mini.task;
+    if (t.includes('actually performed')) return mini.performed;
+    if (t.includes('dangerous')) return mini.fourD;
+    if (t.includes('repercussion')) return mini.repercussion;
+  }
+  if (t.includes('concern')) return rand(OPEN_CONCERNS);
+  if (t.includes('quality') || t.includes('improve')) return rand(OPEN_QUALITY);
+  return '';
+}
+
+// ---------------------------------------------------------------------------
+// 6) JHA (pre-task) — complete analyses: steps, hazards, controls, error traps
+// ---------------------------------------------------------------------------
+// energy: [energyId, dangerZone, highEnergy, directControl, controlType]
+export const JHA_CASES = [
+  {
+    workType: 'Modernization (MOD)',
+    steps: [
+      { step: 'Isolate and lock out the main supply; dead-test at the controller', zone: 'machine_room', hazard: 'Electric shock; unexpected re-energisation by a third party', control: 'Personal lock and tag on the main switch; voltage tester proved before and after; key kept by the technician', risk: 'Low' },
+      { step: 'Land the counterweight on the buffer and secure the car with the mechanical stop', zone: 'shaft_pit', hazard: 'Uncontrolled movement of car or counterweight while ropes are slack', control: 'Counterweight landed and blocked; car held by safety gear and rated chain hoist; nobody in the pit during lowering', risk: 'Medium' },
+      { step: 'Remove the old suspension ropes from the car-top hitch', zone: 'car_top', hazard: 'Fall from the car roof; pinch points at the traction sheave; rope whip', control: 'Double lanyard to the certified anchor; balustrade raised; cut-resistant gloves; ropes lowered under control, never dropped', risk: 'Medium' },
+      { step: 'Reeve and terminate the new ropes; equalise tension', zone: 'car_top', hazard: 'Manual handling of rope coils; hand entrapment at the sheave groove', control: 'Rope fed from a dispenser on the top landing; two-person handling; sheave guard refitted before any movement', risk: 'Medium' },
+      { step: 'Remove blocking, restore supply and test on inspection speed', zone: 'car_top', hazard: 'Unexpected movement while someone is still in the hoistway', control: 'Head count and verbal confirmation; exclusive inspection control from the car roof; stop switch tested first', risk: 'Low' },
+    ],
+    traps: ['Task-related::Task complexity', 'Task-related::Time pressure', 'Organizational::Resources and staffing'],
+    energy: [['gravity', 'shaft_pit', true, true, 'engineering'], ['electrical', 'machine_room', true, true, 'engineering'], ['mechanical', 'car_top', false, true, 'engineering']],
+  },
+  {
+    workType: 'Existing installation / Maintenance (EI)',
+    steps: [
+      { step: 'Enter the pit: open the landing door with the key and engage the pit stop switch before stepping in', zone: 'shaft_pit', hazard: 'Car moving while a person is in the pit; fall into the pit from the landing', control: 'Stop switch engaged and tested from the landing; door held with the wedge; ladder used three-point contact', risk: 'Medium' },
+      { step: 'Inspect buffers, tension pulley and pit equipment', zone: 'shaft_pit', hazard: 'Entanglement at the governor tension pulley; slips on oil or water', control: 'Car on stop; no loose clothing; standing water removed and reported before work', risk: 'Low' },
+      { step: 'Clean the pit and remove debris', zone: 'shaft_pit', hazard: 'Sharp objects and broken glass in debris; poor lighting', control: 'Puncture-resistant gloves; portable light; debris lifted in a bucket, not carried on the ladder', risk: 'Low' },
+      { step: 'Leave the pit and return the lift to service', zone: 'shaft_pit', hazard: 'Tools left behind; stop switch left engaged or released too early', control: 'Tool count; stop switch released only from the landing after everyone is out', risk: 'Low' },
+    ],
+    traps: ['Technical::Environment and access', 'Task-related::Repetition / monotony'],
+    energy: [['motion', 'shaft_pit', true, true, 'engineering'], ['gravity', 'shaft_pit', false, true, 'administrative']],
+  },
+  {
+    workType: 'Existing installation / Maintenance (EI)',
+    steps: [
+      { step: 'Barrier both landings and isolate the escalator at the main switch', zone: 'escalator', hazard: 'Members of the public walking onto an open step band; unexpected start', control: 'Rigid barriers and signs at top and bottom; lockout with personal padlock; stop button tested', risk: 'Medium' },
+      { step: 'Remove the floor plates and three steps at the lower landing', zone: 'escalator', hazard: 'Manual handling of floor plates (25 kg); fall into the truss opening', control: 'Two-person lift; opening guarded immediately after plate removal; kneeling board used', risk: 'Medium' },
+      { step: 'Inspect and lubricate the step chain using the maintenance control', zone: 'escalator', hazard: 'Drawing-in at chain and sprocket; movement while hands are in the truss', control: 'Inching only with the hand-held maintenance control held by the person at the hazard; hands out before every movement, called aloud', risk: 'High' },
+      { step: 'Refit steps and floor plates; test run before removing barriers', zone: 'escalator', hazard: 'Step not seated correctly; trapped fingers when seating the plate', control: 'Step seating checked over a full revolution; plate lowered with lifting keys, fingers clear', risk: 'Low' },
+    ],
+    traps: ['Task-related::Time pressure', 'Individual::Communication barriers', 'Technical::Equipment and tools'],
+    energy: [['mechanical', 'escalator', true, true, 'engineering'], ['electrical', 'escalator', false, true, 'engineering']],
+  },
+  {
+    workType: 'New installation (NI)',
+    steps: [
+      { step: 'Check the lifting beam certificate and inspect chain hoist, slings and shackles', zone: 'shaft_pit', hazard: 'Failure of lifting equipment under load', control: 'Beam certified for the load; every item inspected and in date; damaged slings quarantined', risk: 'Medium' },
+      { step: 'Set the exclusion zone in the shaft and on the landings below', zone: 'shaft_pit', hazard: 'People under the suspended load; other trades entering the shaft', control: 'Landings barriered and signed; banksman at the lowest open landing; radio contact', risk: 'Medium' },
+      { step: 'Hoist the machine to the headroom and land it on the bedplate', zone: 'shaft_pit', hazard: 'Dropped or swinging load; crushing between machine and structure', control: 'Tag line used; nobody under the load at any time; slow lift with stops to check the load path', risk: 'High' },
+      { step: 'Secure the machine and remove the rigging', zone: 'machine_room', hazard: 'Fall from height at the shaft head; pinch points when removing shackles', control: 'Work from the installation platform with harness attached; load fully supported before any shackle is released', risk: 'Medium' },
+    ],
+    traps: ['Task-related::Task complexity', 'Organizational::Clarity of roles', 'Organizational::Communication & collaboration'],
+    energy: [['gravity', 'shaft_pit', true, true, 'engineering'], ['mechanical', 'machine_room', false, true, 'administrative']],
+  },
+  {
+    workType: 'Existing installation / Maintenance (EI)',
+    steps: [
+      { step: 'Isolate the controller, lock out and prove dead on all supplies', zone: 'machine_room', hazard: 'Electric shock from a second supply (car lighting, building interface)', control: 'Unit-specific energy list checked; both supplies isolated and locked; dead-test on each terminal group', risk: 'Medium' },
+      { step: 'Label and disconnect the wiring to the faulty drive board', zone: 'machine_room', hazard: 'Stored energy in the DC link capacitors; wrong reconnection', control: 'Discharge time observed and DC link measured; every connector photographed and labelled', risk: 'Medium' },
+      { step: 'Fit the new board and reconnect', zone: 'machine_room', hazard: 'Electrostatic damage; trapped fingers behind the heat sink', control: 'Wrist strap; board handled by the edges; cabinet door secured open', risk: 'Low' },
+      { step: 'Restore supply and commission on inspection', zone: 'machine_room', hazard: 'Unexpected car movement during parameter upload', control: 'Car empty and doors locked out; inspection mode only until the upload is verified', risk: 'Low' },
+    ],
+    traps: ['Technical::Documentation quality', 'Individual::Training and experience level'],
+    energy: [['electrical', 'machine_room', true, true, 'engineering'], ['motion', 'machine_room', false, true, 'engineering']],
+  },
+  {
+    workType: 'Existing installation / Maintenance (EI)',
+    steps: [
+      { step: 'Take inspection control and access the car roof from the landing', zone: 'car_top', hazard: 'Fall into the shaft when stepping across; car moving on normal service', control: 'Stop switch engaged before stepping on; inspection control taken; balustrade raised', risk: 'Medium' },
+      { step: 'Service the door operator: clean track, check belt tension and rollers', zone: 'car_top', hazard: 'Hand entrapment in the door drive; unexpected door movement', control: 'Door operator isolated at its switch; hands clear before any powered test, called aloud', risk: 'Medium' },
+      { step: 'Travel on inspection to check each landing-door lock', zone: 'car_top', hazard: 'Crushing between car roof and shaft equipment; counterweight passing', control: 'Body kept inside the car-roof envelope; travel on inspection speed only; counterweight screen checked', risk: 'High' },
+      { step: 'Leave the car roof and return the lift to normal service', zone: 'car_top', hazard: 'Inspection switch left on; tools left on the roof', control: 'Tool count; switches restored in sequence from the landing', risk: 'Low' },
+    ],
+    traps: ['Task-related::Repetition / monotony', 'Task-related::Time pressure', 'Technical::Environment and access'],
+    energy: [['motion', 'car_top', true, true, 'engineering'], ['gravity', 'car_top', true, true, 'engineering'], ['mechanical', 'car_top', false, false, 'administrative']],
+  },
+];
+
+// Pre-task readiness deviations (JHA checklist) with what was done about them.
+export const JHA_PRETASK_REMARKS = [
+  'One crew member arrived after the briefing and had not signed the JHA. Briefed individually and signed before entering the work area.',
+  'The rescue plan named a colleague who was on leave. Updated with today\'s crew and the nearest emergency contact.',
+  'The permit for work in the shared machine room had expired yesterday. Renewed with building management before starting.',
+  'The method statement at the work front was the previous revision. Current revision downloaded and reviewed with the crew.',
+];

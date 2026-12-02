@@ -92,6 +92,22 @@ export async function pushBulk(db) {
   return { pushed, failed, unauthorized };
 }
 
+// Delete every record of the data collections on the server (demo reset).
+// `meta` is left alone so settings and AcciMap diagrams survive.
+export async function wipeServer(collections = ['visits', 'accidents', 'oles', 'actions', 'photos']) {
+  let deleted = 0, failed = 0;
+  for (const c of collections) {
+    let list = [];
+    try { list = await api('/api/' + c); } catch { failed++; continue; }
+    for (let i = 0; i < list.length; i += 6) {
+      await Promise.all(list.slice(i, i + 6).map((it) =>
+        api('/api/' + c + '/' + encodeURIComponent(it.id), { method: 'DELETE' })
+          .then(() => { deleted++; }).catch(() => { failed++; })));
+    }
+  }
+  return { deleted, failed };
+}
+
 // Clear the local cache so the next pull mirrors the server exactly.
 export async function clearLocal(db) { for (const c of COLLECTIONS) await db.clear(c); }
 

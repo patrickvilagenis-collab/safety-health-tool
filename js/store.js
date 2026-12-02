@@ -8,7 +8,8 @@ import { ACCIDENT_TYPES, getAccidentType, emptyRca, accidentHighEnergy, accident
 import { emptyAip } from './aip.js';
 import { newStep, newFinding, oleFindings } from './ole.js';
 import * as sync from './sync.js';
-import { remarkForSection, ebsNote, scenarioFor, rcaFromScenario, actionForRoot, oleContentFor } from './seedContent.js';
+import { remarkForSection, ebsNote, scenarioFor, rcaFromScenario, actionForRoot, oleContentFor,
+  MINI_OLE_CASES, openAnswer, JHA_CASES, JHA_PRETASK_REMARKS } from './seedContent.js';
 
 // ---------------------------------------------------------------------------
 // Factories
@@ -441,13 +442,20 @@ export async function seedDemoData() {
   const rand = (a) => a[Math.floor(Math.random() * a.length)];
   const created = [];
 
-  for (let i = 0; i < 28; i++) {
+  // History spread over ~6 months, with the first records of each series dated
+  // inside the current month so "this month" KPIs and trends are never empty.
+  const dayOfMonth = new Date().getDate();
+  const daysAgoFor = (i, recent, span) => (i < recent
+    ? Math.floor(Math.random() * Math.min(dayOfMonth, 7))
+    : Math.floor(Math.random() * span));
+
+  for (let i = 0; i < 34; i++) {
     const tplId = rand(templates);
     const t = getTemplate(tplId);
     const v = newVisit(tplId);
     const [name, id] = rand(observers);
     const [city, branch, addr, region] = rand(cities);
-    const daysAgo = Math.floor(Math.random() * 150);
+    const daysAgo = daysAgoFor(i, 5, 175);
     const date = new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
 
     v.status = 'submitted';
@@ -465,10 +473,20 @@ export async function seedDemoData() {
 
     // Answer each item; mostly conform with some variabilities. Variability
     // remarks are realistic and tied to the section theme (role-play ready).
+    const mini = tplId === 'mini_ole' ? rand(MINI_OLE_CASES) : null;
     for (const sec of t.sections) {
-      if (sec.kind === 'open') continue;
       v.responses[sec.id] = {};
       for (const it of sec.items) {
+        if (it.open) {            // free-text question
+          v.responses[sec.id][it.id] = { answer: '', remark: openAnswer(it.text, mini, rand), text: '', photos: [] };
+          continue;
+        }
+        if (mini) {               // closed questions of the Mini OLE
+          const isProc = /procedure/i.test(it.text);
+          const answer = isProc ? mini.procedure : (mini.hasVar ? 'variability' : 'conform');
+          v.responses[sec.id][it.id] = { answer, remark: isProc ? mini.procRemark : mini.varRemark, photos: [] };
+          continue;
+        }
         const roll = Math.random();
         const answer = roll < 0.12 ? 'variability' : roll < 0.2 ? 'na' : 'conform';
         v.responses[sec.id][it.id] = {
@@ -523,13 +541,52 @@ export async function seedDemoData() {
     }
   }
 
-  await seedAccidents(rand, observers, cities);
-  await seedOles(rand, observers, cities);
+  await seedJhas(rand, observers, cities, daysAgoFor);
+  await seedAccidents(rand, observers, cities, daysAgoFor);
+  await seedOles(rand, observers, cities, daysAgoFor);
 
   await store.setMeta('seeded', true);
 }
 
-async function seedOles(rand, observers, cities) {
+// Complete pre-task JHAs: job steps with zone / hazards / controls / residual
+// risk, error traps, the Hazard Wheel rows and the readiness checklist.
+async function seedJhas(rand, observers, cities, daysAgoFor) {
+  const t = getTemplate('jha');
+  for (let i = 0; i < 9; i++) {
+    const c = JHA_CASES[i % JHA_CASES.length];
+    const v = newVisit('jha');
+    const [name, id] = rand(observers);
+    const [city, branch, addr, region] = rand(cities);
+    const when = new Date(Date.now() - daysAgoFor(i, 2, 170) * 86400000);
+    v.status = 'submitted';
+    v.createdAt = when.toISOString(); v.updatedAt = v.createdAt;
+    v.general = {
+      observer: name, observerId: id, technician: rand(['A. Santos', 'P. Novak', 'R. Costa', 'M. Yilmaz', 'K. Tanaka']),
+      employeeType: rand(['Schindler', 'Schindler', 'Subcontractor']), technicianId: 'T' + (1100 + i),
+      equipmentNumber: 'EQ' + (200000 + Math.floor(Math.random() * 9999)), workType: c.workType,
+      address: addr, supervisor: rand(['L. Romano', 'S. Becker', 'D. Alvarez']),
+      branch, city, region, zone: branch, date: when.toISOString().slice(0, 10),
+    };
+    for (const sec of t.sections) {
+      v.responses[sec.id] = {};
+      for (const it of sec.items) {
+        const dev = Math.random() < 0.1;
+        v.responses[sec.id][it.id] = { answer: dev ? 'variability' : 'conform', remark: dev ? rand(JHA_PRETASK_REMARKS) : '', photos: [] };
+      }
+    }
+    v.jhaSteps = c.steps.map((st) => ({ ...st }));
+    v.errorTraps = Object.fromEntries(c.traps.map((k) => [k, true]));
+    v.energy = c.energy.map(([energyId, dangerZone, highEnergy, directControl, controlType]) => ({
+      energyId, present: true, dangerZone, highEnergy, directControl, controlType,
+      controlCondition: directControl ? 'works' : 'inadequate',
+      controlInPlace: directControl ? 'conform' : 'variability',
+      notes: ebsNote(energyId, directControl), photos: [],
+    }));
+    await store.saveVisit(v);
+  }
+}
+
+async function seedOles(rand, observers, cities, daysAgoFor) {
   const tasks = [
     'Hoistway access & STOP application', 'Counterweight screen installation', 'Door panel adjustment',
     'LOTO before electrical work', 'Hoisting the car frame', 'Pit cleaning & inspection',
@@ -547,7 +604,7 @@ async function seedOles(rand, observers, cities) {
     const task = rand(tasks);
     const [city, branch, addr, region] = rand(cities);
     const [fac] = rand(observers);
-    const daysAgo = Math.floor(Math.random() * 140);
+    const daysAgo = daysAgoFor(i, 2, 170);
     const when = new Date(Date.now() - daysAgo * 86400000);
     o.refNo = 'OLE-' + (4200 + i);
     o.title = task + ' — learning event';
@@ -625,7 +682,7 @@ async function seedOles(rand, observers, cities) {
   }
 }
 
-async function seedAccidents(rand, observers, cities) {
+async function seedAccidents(rand, observers, cities, daysAgoFor) {
   const types = ACCIDENT_TYPES.map((t) => t.id);
   const methods = ['five_whys', 'fishbone', 'tripod', 'taproot', ''];
   const persons = ['A. Santos', 'P. Novak', 'R. Costa', 'M. Yilmaz', 'K. Tanaka', 'J. Fischer'];
@@ -642,7 +699,7 @@ async function seedAccidents(rand, observers, cities) {
     const sc = scenarioFor(type, rand);            // full realistic narrative + causal chain
     const [city, branch, addr, region] = rand(cities);
     const [lead] = rand(observers);
-    const daysAgo = Math.floor(Math.random() * 160);
+    const daysAgo = daysAgoFor(i, 3, 175);
     const when = new Date(Date.now() - daysAgo * 86400000);
     const acc = newAccident(type);
     acc.refNo = 'ACC-' + (2600 + i);

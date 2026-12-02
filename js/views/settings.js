@@ -75,6 +75,7 @@ export async function renderSettings(root) {
       <p class="hint">Load a set of sample visits and accidents. ${onServer ? 'This also uploads them to the server so every user sees them.' : ''}</p>
       <div class="row-gap">
         <button class="btn primary" id="loadSample">Load sample data${onServer ? ' → server' : ''}</button>
+        <button class="btn danger" id="resetSample">Replace all data with a fresh sample set</button>
         <button class="btn ghost danger" id="wipe">Wipe local cache</button>
       </div>
     </div>` : ''}
@@ -134,6 +135,25 @@ export async function renderSettings(root) {
     if (onServer) { const res = await sync.pushBulk(db); if (res.unauthorized) { toast('Not authorized', 'bad'); return; } toast(`Sample data uploaded (${res.pushed})`, 'good'); }
     else toast('Sample data loaded', 'good');
     setTimeout(() => location.reload(), 800);
+  });
+  const resetSample = root.querySelector('#resetSample');
+  if (resetSample) resetSample.addEventListener('click', async () => {
+    const msg = onServer
+      ? 'This DELETES all visits, accidents, OLEs and actions — on the server too, for every user — and loads a fresh sample set. Continue?'
+      : 'This deletes all visits, accidents, OLEs and actions in this browser and loads a fresh sample set. Continue?';
+    if (!(await confirmDialog(msg))) return;
+    resetSample.disabled = true;
+    toast('Clearing existing data…');
+    if (onServer) {
+      const w = await sync.wipeServer();
+      if (w.failed && !w.deleted) { toast('Could not clear the server — are you signed in?', 'bad'); resetSample.disabled = false; return; }
+    }
+    for (const c of ['visits', 'accidents', 'oles', 'actions', 'photos']) await db.clear(c);
+    toast('Generating sample data…');
+    await seedDemoData();
+    if (onServer) { const res = await sync.pushBulk(db); toast(`Fresh sample set uploaded (${res.pushed})`, 'good'); }
+    else toast('Fresh sample set loaded', 'good');
+    setTimeout(() => location.reload(), 900);
   });
   const wipeBtn = root.querySelector('#wipe');
   if (wipeBtn) wipeBtn.addEventListener('click', async () => {

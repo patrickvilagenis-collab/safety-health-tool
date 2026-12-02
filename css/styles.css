@@ -1444,3 +1444,10 @@ html[data-theme="dark"] .am-port { border-color: #6a707b; }
   .install-banner .ib-tx { flex-basis: calc(100% - 56px); }
   .install-banner .ib-actions { margin-left: auto; }
 }
+
+/* JHA job-step grid: readable cells (inherit the UI font, show full text) */
+.jha-grid textarea, .jha-grid select { font: inherit; font-size: .8rem; line-height: 1.4; width: 100%;
+  padding: 8px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+.jha-grid textarea { min-height: 104px; resize: vertical; }
+.jha-grid textarea:disabled, .jha-grid select:disabled { background: #f6f8fc; color: #4b5563; opacity: 1; }
+html[data-theme="dark"] .jha-grid textarea:disabled, html[data-theme="dark"] .jha-grid select:disabled { background: #191a1f; color: #aeb3bc; }
