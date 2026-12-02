@@ -45,6 +45,26 @@ async function api(path, opts = {}) {
 
 export function test() { return api('/api/health'); }
 
+// --- AI risk analysis (Safe Work Plan) ---------------------------------------
+// Is the AI service configured on the backend? Never throws.
+export async function aiStatus() {
+  if (!enabled()) return { enabled: false, reason: 'no_backend' };
+  try { return await api('/api/ai/status'); } catch { return { enabled: false, reason: 'unreachable' }; }
+}
+// Send the activity + photos for analysis. Rejects with an Error whose message
+// is safe to show to the user.
+export async function aiRiskAnalysis(payload) {
+  const r = await fetch(base() + '/api/ai/risk-analysis', { method: 'POST', headers: headers(), body: JSON.stringify(payload) });
+  let body = null;
+  try { body = await r.json(); } catch { /* non-JSON error page */ }
+  if (!r.ok) {
+    const e = new Error((body && body.message) || ('The AI service returned HTTP ' + r.status));
+    e.code = (body && body.error) || 'http_' + r.status;
+    throw e;
+  }
+  return body;
+}
+
 export async function login(username, password) {
   const r = await fetch(base() + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
   if (r.status === 401) throw new Error('invalid');

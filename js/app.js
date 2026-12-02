@@ -16,6 +16,7 @@ import { renderOles } from './views/oles.js';
 import { renderOleForm } from './views/oleForm.js';
 import { renderIntelligence } from './views/intelligence.js';
 import { renderAccimap } from './views/accimap.js';
+import { renderRisk, renderRiskPlan } from './views/risk.js';
 import { icons } from './icons.js';
 import { initInstall } from './install.js';
 
@@ -26,6 +27,7 @@ const NAV_GROUPS = [
   ]],
   ['Field operations', [
     ['#/visits', icons.visits, 'Field visits'],
+    ['#/risk', icons.risk, 'Risk analysis'],
     ['#/accidents', icons.accidents, 'Accidents'],
     ['#/oles', icons.ole, 'OLE'],
   ]],
@@ -213,6 +215,7 @@ async function route() {
       case 'intel': await renderIntelligence(view); break;
       case 'analysis': await renderAnalysis(view); break;
       case 'accimap': await renderAccimap(view); break;
+      case 'risk': a ? await renderRiskPlan(view, { id: a }) : await renderRisk(view); break;
       case 'actions': await renderActions(view); break;
       case 'settings': await renderSettings(view); break;
       default: location.hash = '#/dashboard';

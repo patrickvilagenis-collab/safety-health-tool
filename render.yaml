@@ -12,6 +12,10 @@ services:
         generateValue: true   # Render generates a secret key; copy it into the app
       - key: CORS_ORIGIN
         value: "*"
+      # Enables the AI risk analysis (Safe Work Plan). Paste your Anthropic API key
+      # in the Render dashboard; without it the app uses its built-in rule library.
+      - key: ANTHROPIC_API_KEY
+        sync: false
     # NOTE: the free plan uses ephemeral storage, so the SQLite file resets on
     # restart/redeploy. For permanent storage add a Render Disk (paid) mounted at
     # /app/data, or deploy the same Docker image on your own/Schindler infrastructure.

@@ -8,6 +8,7 @@ import { ACCIDENT_TYPES, getAccidentType, emptyRca, accidentHighEnergy, accident
 import { emptyAip } from './aip.js';
 import { newStep, newFinding, oleFindings } from './ole.js';
 import * as sync from './sync.js';
+import { samplePlans } from './riskEngine.js';
 import { remarkForSection, ebsNote, scenarioFor, rcaFromScenario, actionForRoot, oleContentFor,
   MINI_OLE_CASES, openAnswer, JHA_CASES, JHA_PRETASK_REMARKS } from './seedContent.js';
 
@@ -544,6 +545,10 @@ export async function seedDemoData() {
   await seedJhas(rand, observers, cities, daysAgoFor);
   await seedAccidents(rand, observers, cities, daysAgoFor);
   await seedOles(rand, observers, cities, daysAgoFor);
+
+  // Sample Safe Work Plans (only when none exist, so real ones are never replaced).
+  const rp = await store.meta('riskplans');
+  if (!rp || !Array.isArray(rp.value) || !rp.value.length) await store.setMeta('riskplans', samplePlans());
 
   await store.setMeta('seeded', true);
 }

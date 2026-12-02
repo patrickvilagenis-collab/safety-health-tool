@@ -130,6 +130,41 @@ app.delete('/api/users/:username', requireAdmin, (req, res) => {
   res.status(204).end();
 });
 
+// --- AI risk analysis (Safe Work Plan) -----------------------------------------
+// Registered before the generic /api/:c routes. Requires a signed-in user (the
+// /api auth gate above), so the API key cannot be used anonymously.
+const ai = require('./ai');
+const aiCalls = new Map(); // username -> [timestamps] (simple hourly limit)
+const AI_HOURLY_LIMIT = Number(process.env.AI_HOURLY_LIMIT || 30);
+
+app.get('/api/ai/status', (req, res) => res.json(ai.status()));
+
+app.post('/api/ai/risk-analysis', async (req, res) => {
+  if (!ai.enabled()) return res.status(503).json({ error: 'ai_not_configured', message: 'AI analysis is not configured on this server (ANTHROPIC_API_KEY missing).' });
+  const now = Date.now();
+  const recent = (aiCalls.get(req.user) || []).filter((t) => now - t < 3600_000);
+  if (recent.length >= AI_HOURLY_LIMIT) return res.status(429).json({ error: 'rate_limited', message: 'Hourly AI analysis limit reached; try again later.' });
+  recent.push(now); aiCalls.set(req.user, recent);
+  try {
+    const { activity, frequency, zone, images } = req.body || {};
+    res.json(await ai.analyseRisk({ activity, frequency, zone, images }));
+  } catch (err) {
+    if (err instanceof ai.InputError) return res.status(400).json({ error: 'bad_request', message: err.message });
+    if (err.code === 'refusal' || err.code === 'no_output') return res.status(422).json({ error: err.code, message: err.message });
+    if (err instanceof ai.Anthropic.AuthenticationError || err instanceof ai.Anthropic.PermissionDeniedError) {
+      console.error('AI auth error:', err.message);
+      return res.status(502).json({ error: 'ai_auth', message: 'The server\'s AI credentials were rejected.' });
+    }
+    if (err instanceof ai.Anthropic.RateLimitError) return res.status(429).json({ error: 'ai_rate_limited', message: 'The AI service is busy; try again in a minute.' });
+    if (err instanceof ai.Anthropic.APIError) {
+      console.error('AI API error:', err.status, err.message);
+      return res.status(502).json({ error: 'ai_error', message: 'The AI service returned an error.' });
+    }
+    console.error('AI analysis failed:', err);
+    res.status(500).json({ error: 'server_error', message: 'AI analysis failed.' });
+  }
+});
+
 function guard(c, res) {
   if (!COLLECTIONS.includes(c)) { res.status(404).json({ error: 'unknown collection' }); return false; }
   return true;
