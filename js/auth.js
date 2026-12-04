@@ -27,8 +27,8 @@ export function renderLogin(mount, onSuccess) {
         <img class="login-logo" src="./assets/schindler.svg" alt="Schindler"/>
         <h1>Welcome back</h1>
         <p class="login-sub">Sign in to your Safety &amp; Health workspace.</p>
-        <label class="fld"><span>Username</span><input id="lgUser" autocomplete="username" autofocus required></label>
-        <label class="fld"><span>Password</span><input id="lgPass" type="password" autocomplete="current-password" required></label>
+        <label class="fld"><span>Username</span><input id="lgUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" autofocus required></label>
+        <label class="fld"><span>Password</span><input id="lgPass" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <button class="btn primary login-btn" id="lgBtn" type="submit">Sign in</button>
         <p class="login-msg" id="lgMsg" role="status"></p>
         <p class="login-foot">Authorised personnel only · Schindler Group</p>

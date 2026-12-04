@@ -63,8 +63,8 @@ export async function renderSettings(root) {
       <div class="card-head"><h3>Users — who can access</h3></div>
       <p class="hint">Create accounts for the people allowed into the platform. Only admins see this panel.</p>
       <div class="grid4" style="align-items:end">
-        <label class="fld"><span>Username</span><input id="nuUser" placeholder="e.g. j.doe"></label>
-        <label class="fld"><span>Password</span><input id="nuPass" type="text" placeholder="temporary password"></label>
+        <label class="fld"><span>Username</span><input id="nuUser" placeholder="e.g. j.doe" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+        <label class="fld"><span>Password</span><input id="nuPass" type="text" placeholder="temporary password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
         <label class="fld"><span>Role</span><select id="nuRole"><option value="user">user</option><option value="admin">admin</option></select></label>
         <button class="btn primary" id="nuAdd">Add user</button>
       </div>
