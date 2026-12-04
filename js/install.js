@@ -18,12 +18,26 @@ function setDismissed() { try { localStorage.setItem(DISMISS_KEY, '1'); } catch 
 
 let deferredPrompt = null;
 
+// For the "Use it on your phone" card in Settings.
+export function installState() {
+  return { standalone: isStandalone(), ios: isIos(), canPrompt: !!deferredPrompt };
+}
+export async function promptInstall() {
+  if (!deferredPrompt) return false;
+  deferredPrompt.prompt();
+  let ok = false;
+  try { ok = (await deferredPrompt.userChoice).outcome === 'accepted'; } catch { /* dismissed */ }
+  deferredPrompt = null;
+  return ok;
+}
+
 export function initInstall() {
   if (isStandalone()) return; // already installed — nothing to do
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    window.dispatchEvent(new Event('shi-install-ready'));
     if (!dismissed()) showBanner('android');
   });
 

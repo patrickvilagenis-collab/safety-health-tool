@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import * as sync from '../sync.js';
 import { download, toast, confirmDialog, esc } from '../utils.js';
 import { LANGS, getLang, setLang, tr } from '../i18n.js';
+import { installState, promptInstall } from '../install.js';
 
 export async function renderSettings(root) {
   const [visits, actions, photos] = await Promise.all([store.visits(), store.actions(), db.all('photos')]);
@@ -26,6 +27,27 @@ export async function renderSettings(root) {
       <h3>Language</h3>
       <p class="hint">Language of the interface and of the PDF reports. Text typed by users is shown as it was written.</p>
       <select id="langSel" class="select" aria-label="Language" data-no-i18n>${LANGS.map((l) => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${l.label}</option>`).join('')}</select>
+    </div>
+
+    <div class="card">
+      <h3>Use it on your phone</h3>
+      <div class="phone-card">
+        <div class="phone-qr" id="phoneQr" data-no-i18n aria-hidden="true"></div>
+        <div class="phone-tx">
+          <p class="hint">Scan the code with the phone camera, or send the link. Once added to the home screen it opens full screen with its own icon, like any other app — no app store needed.</p>
+          <ol class="phone-steps">
+            <li>iPhone / iPad: open the link in Safari, tap Share, then “Add to Home Screen”.</li>
+            <li>Android: open the link in Chrome, tap the menu (⋮), then “Install app” or “Add to Home screen”.</li>
+          </ol>
+          <div class="phone-link">
+            <code id="appUrl" data-no-i18n></code>
+            <button class="btn" id="copyLink">Copy link</button>
+            <button class="btn" id="shareLink" hidden>Share link</button>
+            <button class="btn primary" id="installNow" hidden>Install app</button>
+          </div>
+          <p class="hint" id="installedNote" hidden>This device is already running the installed app.</p>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -134,6 +156,33 @@ export async function renderSettings(root) {
     } catch { toast('Invalid backup file', 'bad'); }
   });
 
+  // --- use it on your phone: link, QR code, share, install ---------------------------
+  const appUrl = location.origin + location.pathname.replace(/index\.html$/, '');
+  root.querySelector('#appUrl').textContent = appUrl;
+  loadQr().then((qrcode) => {
+    const qr = qrcode(0, 'M'); qr.addData(appUrl); qr.make();
+    const host = root.querySelector('#phoneQr'); if (host) host.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }).catch(() => { const host = root.querySelector('#phoneQr'); if (host) host.remove(); });
+  root.querySelector('#copyLink').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(appUrl); toast('Link copied', 'good'); }
+    catch { window.prompt(tr('Copy link'), appUrl); }
+  });
+  const shareBtn = root.querySelector('#shareLink');
+  if (navigator.share) {
+    shareBtn.hidden = false;
+    shareBtn.addEventListener('click', () => navigator.share({ title: 'Safety & Health Information Tool', url: appUrl }).catch(() => {}));
+  }
+  const installBtn = root.querySelector('#installNow');
+  const paintInstall = () => {
+    const st = installState();
+    if (!installBtn.isConnected) return;
+    installBtn.hidden = st.standalone || !st.canPrompt;
+    root.querySelector('#installedNote').hidden = !st.standalone;
+  };
+  paintInstall();
+  window.addEventListener('shi-install-ready', paintInstall);
+  installBtn.addEventListener('click', async () => { if (await promptInstall()) toast('App installed', 'good'); paintInstall(); });
+
   root.querySelector('#langSel').addEventListener('change', async (e) => {
     await setLang(e.target.value);
     const d = document.querySelector('.tb-date');
@@ -224,4 +273,20 @@ async function bindUsers(root) {
   });
 
   refresh();
+}
+
+// QR generator (bundled locally, loaded only when Settings is opened)
+let _qr = null;
+function loadQr() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (!_qr) {
+    _qr = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = './vendor/qrcode.js';
+      el.onload = () => resolve(window.qrcode);
+      el.onerror = () => { _qr = null; reject(new Error('QR library not available')); };
+      document.head.append(el);
+    });
+  }
+  return _qr;
 }

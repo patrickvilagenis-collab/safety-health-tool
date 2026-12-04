@@ -19,6 +19,7 @@ import { renderAccimap } from './views/accimap.js';
 import { renderRisk, renderRiskPlan } from './views/risk.js';
 import { icons } from './icons.js';
 import { initInstall } from './install.js';
+import { tabbarHTML, initTabbar, markTabbar, initTables } from './mobile.js';
 import { initI18n } from './i18n.js';
 
 const NAV_GROUPS = [
@@ -70,8 +71,10 @@ function shell() {
       </header>
       <div id="view"></div>
     </main>
-    <nav class="tabbar">${NAV.map(([h, i, l]) => `<a href="${h}" data-nav="${h}"><span>${i}</span><small>${l}</small></a>`).join('')}</nav>
+    <nav class="tabbar" aria-label="Sections">${tabbarHTML(NAV)}</nav>
   `;
+  initTabbar(NAV_GROUPS);
+  initTables();
   updateNet();
   initSearch();
   initTooltip();
@@ -92,12 +95,17 @@ function initTheme() {
 
 function setActive(hash) {
   const base = '#/' + (hash.split('/')[1] || 'dashboard');
+  const item = base === '#/new' ? NAV.find(([h]) => h === '#/visits')
+    : NAV.find(([h]) => h === base) || NAV.find(([h]) => base.startsWith(h.replace(/s$/, '')));
+  const current = item ? item[0] : base;
   document.querySelectorAll('[data-nav]').forEach((a) => {
-    a.classList.toggle('active', a.dataset.nav === base);
+    a.classList.toggle('active', a.dataset.nav === current);
   });
-  const item = NAV.find(([h]) => h === base) || NAV.find(([h]) => base.startsWith(h.replace(/s$/, '')));
   const tb = document.getElementById('tbSection');
   if (tb && item) tb.textContent = item[2];
+  markTabbar(current);
+  // detail screens (a record being edited) get their own phone layout
+  document.body.dataset.screen = /^#\/(visit|new|accident|ole|risk)\/[^/]+/.test(hash) || /^#\/(accidents|oles)\/new/.test(hash) ? 'detail' : 'list';
 }
 
 // --- floating chart tooltip (driven by data-tip attributes) -----------------
