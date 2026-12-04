@@ -9,6 +9,7 @@ import * as sync from '../sync.js';
 import { ENERGY_TYPES, DANGER_ZONES } from '../checklists.js';
 import { esc, toast, confirmDialog, fmtDate, fmtDateTime, fileToCompressedDataURL } from '../utils.js';
 import { icons } from '../icons.js';
+import { openRiskPdf } from '../riskPdf.js';
 import {
   newPlan, buildSteps, rulesPlan, planStats, hazardResidual, hazardUncontrolled, levelFor,
   controlFactor, HIERARCHY_LABEL, SEVERITY_LABEL, START_THRESHOLD, CONTROL_FACTOR,
@@ -78,12 +79,14 @@ export async function renderRisk(root) {
             <td class="num nowrap">${s.hazards ? `${s.initial} → <b>${s.residual}</b>` : '—'}</td>
             <td>${s.hazards ? `<span class="rk-lvl ${s.level.tone}">${s.level.label}</span>` : '—'}</td>
             <td><span class="rk-verdict-pill ${s.verdict.tone}">${esc(s.verdict.key === 'ok' ? 'Safe to start' : s.verdict.key === 'stop' ? 'Stop' : s.verdict.key === 'controls' ? 'Controls needed' : 'Draft')}</span></td>
-            <td class="num"><button class="icon-btn" data-del="${p.id}" title="Delete" aria-label="Delete risk analysis">${icons.trash}</button></td>
+            <td class="num nowrap"><button class="icon-btn pdf-btn" data-pdf="${p.id}" title="PDF report" aria-label="PDF report">${icons.pdf}<span>PDF</span></button><button class="icon-btn" data-del="${p.id}" title="Delete" aria-label="Delete risk analysis">${icons.trash}</button></td>
           </tr>`).join('') || `<tr><td colspan="7" class="empty"><b>No risk analyses yet.</b><br>Describe a job and attach a photo of the work area to get a Safe Work Plan.<br><br><a class="btn primary" href="#/risk/new">+ New risk analysis</a></td></tr>`}</tbody>
       </table>
     </div>`;
 
   root.querySelector('#rkRows').addEventListener('click', async (e) => {
+    const pdf = e.target.closest('[data-pdf]');
+    if (pdf) { e.stopPropagation(); openRiskPdf(pdf.dataset.pdf); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
@@ -118,7 +121,7 @@ export async function renderRiskPlan(root, { id }) {
         <h1>Safe Work Plan</h1>
         <div class="form-sub"><span id="rkPill"></span><span id="rkSaved" class="save-state">Saved · ${fmtDateTime(plan.updatedAt)}</span></div>
       </div>
-      <div class="form-head-actions"><button class="btn ghost danger" id="rkDelete">Delete</button></div>
+      <div class="form-head-actions"><button class="btn" id="rkPdf">${icons.pdf} PDF report</button><button class="btn ghost danger" id="rkDelete">Delete</button></div>
     </div>
 
     <section class="card">
@@ -159,6 +162,8 @@ export async function renderRiskPlan(root, { id }) {
   }
   $('#rkZone').addEventListener('change', (e) => { plan.zone = e.target.value; persist(plan); });
   $('#rkFreq').addEventListener('change', (e) => { plan.frequency = e.target.value; persist(plan); });
+  // save what is on screen first, then build the report from the stored plan
+  $('#rkPdf').addEventListener('click', () => openRiskPdf(plan.id, async () => { clearTimeout(_saveTimer); await store.setMeta(META_KEY, _plans); }));
   $('#rkDelete').addEventListener('click', async () => {
     if (!(await confirmDialog('Delete this risk analysis?'))) return;
     for (const pid of plan.photoIds || []) await store.delPhoto(pid);
