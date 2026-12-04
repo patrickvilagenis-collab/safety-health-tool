@@ -13,6 +13,7 @@ import { openRiskPdf } from '../riskPdf.js';
 import {
   newPlan, buildSteps, rulesPlan, planStats, hazardResidual, hazardUncontrolled, levelFor,
   controlFactor, HIERARCHY_LABEL, SEVERITY_LABEL, START_THRESHOLD, CONTROL_FACTOR,
+  hazardRelease, indirectTicked, permitLabel, ALT_INDIRECT,
 } from '../riskEngine.js';
 
 const META_KEY = 'riskplans';
@@ -64,13 +65,13 @@ export async function renderRisk(root) {
     </header>
     <section class="kpi-grid four">
       ${kpi('Plans', rows.length, '')}
-      ${kpi('Safe to start', count('ok'), 'all hazards below threshold', count('ok') ? 'good' : '')}
-      ${kpi('Controls pending', count('controls') + count('stop'), `${count('stop')} blocked (stop)`, count('stop') ? 'bad' : count('controls') ? 'warn' : '')}
+      ${kpi('Work permit: yes', count('ok') + count('cond'), count('cond') ? `${count('cond')} with conditions` : 'all hazards below threshold', count('ok') + count('cond') ? 'good' : '')}
+      ${kpi('Work permit: no', count('controls') + count('stop'), `${count('stop')} blocked (stop)`, count('stop') ? 'bad' : count('controls') ? 'warn' : '')}
       ${kpi('Avg. risk reduction', avgCut == null ? '—' : avgCut + '%', 'initial vs. residual')}
     </section>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Activity</th><th>Installation</th><th>Updated</th><th class="num">Risk (initial → residual)</th><th>Level</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Activity</th><th>Installation</th><th>Updated</th><th class="num">Risk (initial → residual)</th><th>Level</th><th>Work permit</th><th></th></tr></thead>
         <tbody id="rkRows">${rows.map(({ p, s }) => `
           <tr class="rowlink" data-id="${p.id}">
             <td><b>${esc(titleOf(p))}</b><div class="sub">${s.hazards || s.dismissed ? `${s.hazards} hazards · ${s.ticked}/${s.controls} controls in place${s.dismissed ? ` · ${s.dismissed} dismissed` : ''}` : 'Not analysed yet'}</div></td>
@@ -78,7 +79,7 @@ export async function renderRisk(root) {
             <td class="nowrap">${fmtDate(p.updatedAt)}</td>
             <td class="num nowrap">${s.hazards ? `${s.initial} → <b>${s.residual}</b>` : '—'}</td>
             <td>${s.hazards ? `<span class="rk-lvl ${s.level.tone}">${s.level.label}</span>` : '—'}</td>
-            <td><span class="rk-verdict-pill ${s.verdict.tone}">${esc(s.verdict.key === 'ok' ? 'Safe to start' : s.verdict.key === 'stop' ? 'Stop' : s.verdict.key === 'controls' ? 'Controls needed' : 'Draft')}</span></td>
+            <td><span class="rk-verdict-pill ${s.verdict.tone}">${permitLabel(s)}</span></td>
             <td class="num nowrap"><button class="icon-btn pdf-btn" data-pdf="${p.id}" title="PDF report" aria-label="PDF report">${icons.pdf}<span>PDF</span></button><button class="icon-btn" data-del="${p.id}" title="Delete" aria-label="Delete risk analysis">${icons.trash}</button></td>
           </tr>`).join('') || `<tr><td colspan="7" class="empty"><b>No risk analyses yet.</b><br>Describe a job and attach a photo of the work area to get a Safe Work Plan.<br><br><a class="btn primary" href="#/risk/new">+ New risk analysis</a></td></tr>`}</tbody>
       </table>
@@ -234,6 +235,7 @@ export async function renderRiskPlan(root, { id }) {
     }
     if (!raw) raw = rulesPlan({ activity: text, zone: plan.zone });
     plan.steps = buildSteps(raw.steps);
+    plan.permit = null;
     plan.analysis = { source, model, at: new Date().toISOString(), summary: raw.summary || '', photoObservations: raw.photoObservations || [], note };
     persist(plan);
     btn.disabled = false; btn.innerHTML = `${icons.intel} <span>Analyse again</span>`;
@@ -246,7 +248,7 @@ export async function renderRiskPlan(root, { id }) {
   // --- result: verdict + steps ------------------------------------------------------
   function paintPill() {
     const s = planStats(plan);
-    $('#rkPill').innerHTML = `<span class="rk-verdict-pill ${s.verdict.tone}">${s.verdict.key === 'ok' ? 'Safe to start' : s.verdict.key === 'stop' ? 'Stop' : s.verdict.key === 'controls' ? 'Controls needed' : 'Draft'}</span>`;
+    $('#rkPill').innerHTML = `<span class="rk-verdict-pill ${s.verdict.tone}">${permitLabel(s)}</span>`;
   }
 
   function hazardHTML(h) {
@@ -266,10 +268,10 @@ export async function renderRiskPlan(root, { id }) {
         </div>
       </div>`;
     }
-    const res = hazardResidual(h), lvl = levelFor(res), en = energyOf(h.energy), open = hazardUncontrolled(h);
+    const res = hazardResidual(h), lvl = levelFor(res), en = energyOf(h.energy), rel = hazardRelease(h), open = rel === 'blocked';
     const pct = Math.max(4, Math.round((res / 400) * 100));
     return `
-      <div class="rk-haz ${open ? 'open' : ''}" data-haz="${h.id}">
+      <div class="rk-haz ${open ? 'open' : rel === 'alt' || rel === 'high' ? 'cond' : ''}" data-haz="${h.id}">
         <div class="rk-haz-head">
           <div class="rk-haz-name"><b>${esc(h.name)}</b>
             <div class="rk-haz-tags"><span class="rk-energy">${en.icon} ${esc(en.label)}</span>${h.highEnergy ? '<span class="rk-he">High energy</span>' : ''}<span class="rk-sev">${esc(SEVERITY_LABEL[h.severity] || '')}</span></div>
@@ -280,7 +282,9 @@ export async function renderRiskPlan(root, { id }) {
           </div>
         </div>
         <div class="rk-bar"><i class="${lvl.tone}" style="width:${pct}%"></i><u style="left:${(START_THRESHOLD / 400) * 100}%" title="Start threshold"></u></div>
-        ${open ? '<p class="rk-open-msg">High energy with no direct control in place. Tick at least one Direct control before starting.</p>' : ''}
+        ${open ? `<p class="rk-open-msg">High energy (STKY) with no direct control. Tick a Direct control — or, as an alternative, at least ${ALT_INDIRECT} indirect controls.</p>` : ''}
+        ${rel === 'alt' ? `<p class="rk-open-msg alt">No direct control: relying on ${indirectTicked(h)} indirect controls as an alternative. Supervisor authorisation required.</p>` : ''}
+        ${rel === 'high' ? '<p class="rk-open-msg alt">Direct control in place, but the residual risk is still above the start threshold. Tick more controls or get supervisor authorisation.</p>' : ''}
         <div class="rk-ctls">
           ${h.controls.map((c) => `
             <label class="rk-ctl ${c.checked ? 'on' : ''}">
@@ -303,19 +307,23 @@ export async function renderRiskPlan(root, { id }) {
     paintPill();
     const host = $('#rkResult');
     if (!plan.steps.length) { host.innerHTML = ''; return; }
-    const s = planStats(plan), a = plan.analysis || {};
+    const s = planStats(plan), p = s.permit, a = plan.analysis || {};
     const src = a.source === 'ai' ? `AI analysis · ${esc(a.model || '')}` : a.source === 'sample' ? 'Sample plan · built-in rules' : 'Built-in rules · photos not analysed';
     host.innerHTML = `
       <section class="rk-verdict ${s.verdict.tone}" id="rkVerdict">
         <div class="rk-verdict-main">
-          <div class="rk-verdict-lvl">${s.level.label}</div>
-          <div><h2>${esc(s.verdict.title)}</h2><p><span>${esc(s.verdict.text)}</span>${s.verdict.key === 'ok' ? '' : ` <span>${esc(s.level.advice)}</span>`}</p></div>
+          <div class="rk-permit ${p.answer || ''}"><small>Work permit</small><b>${p.answer === 'yes' ? 'YES' : p.answer === 'no' ? 'NO' : '—'}</b></div>
+          <div><h2>${esc(s.verdict.title)}</h2><p><span>${esc(s.verdict.text)}</span>${s.verdict.advice ? ` <span>${esc(s.verdict.advice)}</span>` : ''}</p></div>
         </div>
         <div class="rk-meter">
           <div class="rk-meter-nums"><span>Initial <b>${s.initial}</b></span><span>Residual <b>${s.residual}</b></span><span class="rk-meter-cut">−${s.reduction}%</span></div>
           <div class="rk-meter-bar"><i style="width:${s.initial ? Math.max(3, Math.round((s.residual / s.initial) * 100)) : 0}%"></i></div>
-          <div class="rk-meter-chips"><span>${s.hazards} hazards</span>${s.dismissed ? `<span>${s.dismissed} dismissed</span>` : ''}<span>${s.ticked}/${s.controls} controls in place</span><span class="${s.uncontrolled ? 'bad' : 'good'}">${s.uncontrolled} high-energy without direct control</span></div>
+          <div class="rk-meter-chips"><span class="rk-lvl ${s.level.tone}">${s.level.label}</span><span>${s.hazards} hazards</span>${s.dismissed ? `<span>${s.dismissed} dismissed</span>` : ''}<span>${s.ticked}/${s.controls} controls in place</span><span class="${s.uncontrolled ? 'bad' : 'good'}">${s.uncontrolled} high-energy without direct control</span></div>
         </div>
+        ${p.reasons.length ? `<ul class="rk-reasons">${p.reasons.map((r) => `<li class="${r.kind}"><b>${esc(r.hazard)}</b><span>${esc(r.text)}</span></li>`).join('')}</ul>` : ''}
+        ${p.conditional ? `<div class="rk-auth">${p.authorised
+          ? `<div class="rk-auth-ok">${icons.actions}<span>Authorised by</span> <b>${esc(p.authorised.supervisor)}</b><span class="muted" data-no-i18n>· ${fmtDateTime(p.authorised.authorisedAt)}</span></div><button class="btn small" id="rkUnauth">Withdraw authorisation</button>`
+          : `<label class="fld"><span>Supervisor who authorises the work</span><input id="rkSup" placeholder="Name and surname" autocomplete="off"/></label><button class="btn primary" id="rkAuth">Authorise</button>`}</div>` : ''}
       </section>
 
       <section class="card rk-ai-card">
@@ -325,7 +333,7 @@ export async function renderRiskPlan(root, { id }) {
         ${(a.photoObservations || []).length ? `<div class="rk-obs"><b>Seen in the photo</b><ul>${a.photoObservations.map((o) => `<li>${esc(o)}</li>`).join('')}</ul></div>` : ''}
       </section>
 
-      <div class="rk-legend"><b>4 · Tick the controls that are in place.</b> <span class="rk-tag direct">Direct</span> controls act on the energy itself and still work if someone makes a mistake (−${Math.round((1 - CONTROL_FACTOR.direct) * 100)}%). <span class="rk-tag indirect">Indirect</span> controls help but cannot release a high-energy hazard on their own. Work may start when every hazard is below ${START_THRESHOLD}. If a hazard does not apply here, mark it <b>Not applicable</b> and its risk drops to 0.</div>
+      <div class="rk-legend"><b>4 · Tick the controls that are in place.</b> <span class="rk-tag direct">Direct</span> controls act on the energy itself and still work if someone makes a mistake (−${Math.round((1 - CONTROL_FACTOR.direct) * 100)}%). <span class="rk-tag indirect">Indirect</span> controls help; at least ${ALT_INDIRECT} of them can stand in for a missing direct control, but only with supervisor authorisation. Work may start when every hazard is below ${START_THRESHOLD}. If a hazard does not apply here, mark it <b>Not applicable</b> and its risk drops to 0.</div>
 
       ${plan.steps.map((st, i) => `
         <section class="card rk-step">
@@ -338,11 +346,12 @@ export async function renderRiskPlan(root, { id }) {
     const cb = e.target.closest('[data-ctl]'); if (!cb) return;
     for (const st of plan.steps) for (const h of st.hazards) {
       const c = h.controls.find((x) => x.id === cb.dataset.ctl);
-      if (c) { c.checked = cb.checked; persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); return; }
+      if (c) { c.checked = cb.checked; plan.permit = null; persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); return; }
     }
   });
   const findHazard = (hid) => { for (const st of plan.steps) { const h = st.hazards.find((x) => x.id === hid); if (h) return h; } return null; };
   const repaint = () => { persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); };
+  const changed = () => { plan.permit = null; repaint(); };   // the controls changed: a previous authorisation no longer stands
   $('#rkResult').addEventListener('input', (e) => {
     const r = e.target.closest('[data-reason]'); if (!r) return;
     const h = findHazard(r.dataset.reason); if (h && h.dismissed) { h.dismissed.reason = r.value; persist(plan); }
@@ -354,10 +363,17 @@ export async function renderRiskPlan(root, { id }) {
       if (h.highEnergy && !(await confirmDialog('This is a high-energy hazard. Mark it as not applicable to this job? Its risk will count as 0.'))) return;
       const me = sync.currentUser();
       h.dismissed = { reason: '', at: new Date().toISOString(), by: me ? me.username : '' };
-      repaint(); return;
+      changed(); return;
     }
     const rs = e.target.closest('[data-restore]');
-    if (rs) { const h = findHazard(rs.dataset.restore); if (h) { h.dismissed = null; repaint(); } return; }
+    if (rs) { const h = findHazard(rs.dataset.restore); if (h) { h.dismissed = null; changed(); } return; }
+    if (e.target.closest('#rkAuth')) {
+      const name = (root.querySelector('#rkSup').value || '').trim();
+      if (!name) { toast('Write the name of the supervisor who authorises the work.', 'bad'); root.querySelector('#rkSup').focus(); return; }
+      plan.permit = { supervisor: name, authorisedAt: new Date().toISOString() };
+      repaint(); toast('Work authorised by the supervisor', 'good'); return;
+    }
+    if (e.target.closest('#rkUnauth')) { changed(); return; }
     const add = e.target.closest('[data-addctl]'); if (!add) return;
     const hid = add.dataset.addctl;
     const tx = root.querySelector(`[data-newtx="${hid}"]`), kind = root.querySelector(`[data-newkind="${hid}"]`);
@@ -366,7 +382,7 @@ export async function renderRiskPlan(root, { id }) {
       const h = st.hazards.find((x) => x.id === hid);
       if (h) {
         h.controls.push({ id: 'ctl_' + Date.now().toString(36), text, hierarchy: kind.value === 'direct' ? 'engineering' : kind.value, direct: kind.value === 'direct', seenInPhoto: false, checked: true, custom: true });
-        persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); return;
+        plan.permit = null; persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); return;
       }
     }
   });

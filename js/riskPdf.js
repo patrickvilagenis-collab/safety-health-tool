@@ -4,8 +4,8 @@
 
 import { store } from './store.js';
 import { ENERGY_TYPES, DANGER_ZONES } from './checklists.js';
-import { tr } from './i18n.js';
-import { planStats, hazardResidual, hazardUncontrolled, levelFor, controlFactor, HIERARCHY_LABEL, SEVERITY_LABEL, START_THRESHOLD } from './riskEngine.js';
+import { tr, getLang } from './i18n.js';
+import { planStats, hazardResidual, hazardRelease, indirectTicked, levelFor, controlFactor, HIERARCHY_LABEL, SEVERITY_LABEL, START_THRESHOLD, ALT_INDIRECT } from './riskEngine.js';
 import { loadJsPdf, createReport, openPdfTab, clean, T, fmtDay, INK, MUT, GOOD, BAD, WARN, W, M, CW } from './pdfKit.js';
 
 const ZONE_EXTRA = { landing: 'Landing', other: 'Other' };
@@ -26,12 +26,15 @@ export async function buildRiskPdf(planId) {
 
   // ---------------- title block ----------------
   font('bold', 16); doc.text(T('Safe Work Plan'), M, k.y + 2);
-  const bx = W - M - 44;
-  doc.setDrawColor(...verdictColor); doc.setLineWidth(0.5); doc.roundedRect(bx, k.y - 5, 44, 19, 2, 2, 'S');
-  font('bold', 13, verdictColor); doc.text(s.hazards || s.dismissed ? T(s.level.label) : '-', bx + 22, k.y + 2.6, { align: 'center' });
-  font('bold', 7, verdictColor);
-  const pill = s.verdict.key === 'ok' ? 'Safe to start' : s.verdict.key === 'stop' ? 'Stop' : s.verdict.key === 'controls' ? 'Controls needed' : 'Draft';
-  doc.text(doc.splitTextToSize(T(pill).toUpperCase(), 40).slice(0, 2), bx + 22, k.y + 8, { align: 'center' });
+  const bx = W - M - 44, p = s.permit;
+  const filled = p.answer === 'yes' || p.answer === 'no';
+  if (filled) { doc.setFillColor(...verdictColor); doc.roundedRect(bx, k.y - 6, 44, 21, 2, 2, 'F'); }
+  else { doc.setDrawColor(...verdictColor); doc.setLineWidth(0.5); doc.roundedRect(bx, k.y - 6, 44, 21, 2, 2, 'S'); }
+  const boxInk = filled ? [255, 255, 255] : verdictColor;
+  font('bold', 6.6, boxInk); doc.text(T('Work permit').toUpperCase(), bx + 22, k.y - 1.6, { align: 'center' });
+  font('bold', 17, boxInk); doc.text(p.answer === 'yes' ? T('YES') : p.answer === 'no' ? T('NO') : '-', bx + 22, k.y + 5.6, { align: 'center' });
+  font('bold', 6.4, boxInk);
+  doc.text(doc.splitTextToSize(T(p.conditional ? 'with supervisor authorisation' : s.level.label).toUpperCase(), 41).slice(0, 2), bx + 22, k.y + 9.6, { align: 'center' });
   k.y += 7.4;
   font('normal', 9, MUT);
   doc.text(`${T('Report no.')} ${reportNo}   |   ${T('Risk analysis')}   |   ${fmtDay(plan.updatedAt || plan.createdAt)}`, M, k.y + 1);
@@ -52,8 +55,20 @@ export async function buildRiskPdf(planId) {
   // ---------------- result ----------------
   section('Result');
   font('bold', 11, verdictColor); doc.text(T(s.verdict.title), M, k.y + 0.5); k.y += 5.6;
-  const vt = [tr(s.verdict.text), s.verdict.key === 'ok' || s.verdict.key === 'none' ? '' : tr(s.level.advice)].filter(Boolean).join(' ');
+  const vt = [tr(s.verdict.text), s.verdict.advice ? tr(s.verdict.advice) : ''].filter(Boolean).join(' ');
   font('normal', 9.2); const vl = lines(vt, CW); need(vl.length * 4.3 + 2); doc.text(vl, M, k.y); k.y += vl.length * 4.3 + 3.5;
+  for (const r of p.reasons) {
+    font('normal', 8.8); const rl = lines(`- ${tr(r.hazard)}: ${tr(r.text)}`, CW - 4);
+    need(rl.length * 4 + 1); font('normal', 8.8, r.kind === 'blocked' ? BAD : WARN); doc.text(rl, M + 2, k.y); k.y += rl.length * 4 + 0.8;
+  }
+  if (p.reasons.length) k.y += 2;
+  if (p.conditional) {
+    font('bold', 9, p.authorised ? GOOD : WARN);
+    const al = lines(p.authorised
+      ? `${tr('Authorised by')} ${p.authorised.supervisor} - ${new Date(p.authorised.authorisedAt).toLocaleString(getLang(), { dateStyle: 'medium', timeStyle: 'short' })}`
+      : tr('Supervisor authorisation pending — the work must not start until it is given.'), CW);
+    need(al.length * 4.3 + 3); doc.text(al, M, k.y); k.y += al.length * 4.3 + 3;
+  }
   if (s.hazards || s.dismissed) {
     // four figures in a row
     const figs = [
@@ -94,7 +109,7 @@ export async function buildRiskPdf(planId) {
   (plan.steps || []).forEach((st, i) => {
     section(`${i + 1} · ${tr(st.title)}`);
     for (const h of st.hazards) {
-      const res = hazardResidual(h), lvl = h.dismissed ? null : levelFor(res), open = hazardUncontrolled(h);
+      const res = hazardResidual(h), lvl = h.dismissed ? null : levelFor(res), rel = hazardRelease(h), open = rel === 'blocked';
       const nameW = CW - 48;
       font('bold', 9.4); const nl = lines(tr(h.name), nameW);
       need(nl.length * 4.4 + 12);
@@ -113,8 +128,11 @@ export async function buildRiskPdf(planId) {
         const dl = lines(`${tr('Dismissed')}${h.dismissed.reason ? ': ' + h.dismissed.reason : ''}`, CW - 6);
         need(dl.length * 4 + 3); doc.text(dl, M + 3, k.y); k.y += dl.length * 4 + 1;
       } else {
-        if (open) {
-          font('bold', 8.2, BAD); const ol = lines(tr('High energy with no direct control in place. Tick at least one Direct control before starting.'), CW - 6);
+        const msg = open ? tr(`High energy (STKY) with no direct control. Tick a Direct control — or, as an alternative, at least ${ALT_INDIRECT} indirect controls.`)
+          : rel === 'alt' ? tr(`No direct control: relying on ${indirectTicked(h)} indirect controls as an alternative. Supervisor authorisation required.`)
+            : rel === 'high' ? tr('Direct control in place, but the residual risk is still above the start threshold. Tick more controls or get supervisor authorisation.') : '';
+        if (msg) {
+          font('bold', 8.2, open ? BAD : WARN); const ol = lines(msg, CW - 6);
           need(ol.length * 3.9 + 2); doc.text(ol, M + 3, k.y); k.y += ol.length * 3.9 + 1.6;
         }
         for (const c of h.controls) {
@@ -135,12 +153,12 @@ export async function buildRiskPdf(planId) {
   if ((plan.steps || []).length) {
     need(12);
     font('normal', 7.8, MUT);
-    const legend = lines(`${tr('Ticked box = control in place.')} ${tr('Work may start only when every hazard is below the start threshold and every high-energy hazard has a direct control in place.')}`, CW);
+    const legend = lines(`${tr('Ticked box = control in place.')} ${tr('Work may start only when every hazard is below the start threshold and every high-energy hazard has a direct control in place.')} ${tr('Without a direct control, at least 2 indirect controls and the authorisation of the supervisor are required.')}`, CW);
     doc.text(legend, M, k.y); k.y += legend.length * 3.6 + 3;
   }
 
   await k.photoSection((plan.photoIds || []).map((id) => ({ id, caption: tr('Photo of the work area') })));
-  k.signOff([['Prepared by', ''], ['Technician', ''], ['Supervisor', '']]);
+  k.signOff([['Prepared by', ''], ['Technician', ''], ['Supervisor', p.authorised ? p.authorised.supervisor : '']]);
 
   const where = [site.name, site.city].map(clean).filter(Boolean).join(' ');
   return k.finish({ heading: 'Safe Work Plan', reportNo, name: `${T('Safe Work Plan')} ${where ? '- ' + where + ' ' : ''}- ${reportNo}` });

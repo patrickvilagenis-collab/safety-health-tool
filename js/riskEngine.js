@@ -35,6 +35,27 @@ export function hazardResidual(h) {
 // High energy with no direct control ticked = exposure that cannot be released.
 export const hazardUncontrolled = (h) => !h.dismissed && !!h.highEnergy && !h.controls.some((c) => c.direct && c.checked);
 
+// --- work permit -------------------------------------------------------------------
+// Can the work start? The answer comes from each hazard:
+//   ok       controlled: below the start threshold, and for high energy (STKY)
+//            a direct control is in place
+//   alt      high energy with NO direct control but at least ALT_INDIRECT indirect
+//            controls in place — an alternative that needs supervisor authorisation
+//   high     high energy with a direct control in place, residual risk still above
+//            the threshold — also needs supervisor authorisation (never stricter
+//            than the alternative above)
+//   blocked  high energy with neither a direct control nor that alternative
+//   more     (not high energy) still above the start threshold — tick more controls
+//   na       dismissed as not applicable
+export const ALT_INDIRECT = 2;
+export const indirectTicked = (h) => h.controls.filter((c) => !c.direct && c.checked).length;
+export function hazardRelease(h) {
+  if (h.dismissed) return 'na';
+  if (hazardUncontrolled(h)) return indirectTicked(h) >= ALT_INDIRECT ? 'alt' : 'blocked';
+  if (hazardResidual(h) < START_THRESHOLD) return 'ok';
+  return h.highEnergy ? 'high' : 'more';
+}
+
 export function planStats(plan) {
   const all = (plan.steps || []).flatMap((s) => s.hazards);
   const hazards = all.filter((h) => !h.dismissed);   // dismissed hazards count as zero risk
@@ -46,26 +67,57 @@ export function planStats(plan) {
   const overThreshold = hazards.filter((h) => hazardResidual(h) >= START_THRESHOLD).length;
   const controls = hazards.flatMap((h) => h.controls);
   const level = levelFor(worst) || LEVELS[3];
+
+  const by = { blocked: [], more: [], alt: [], high: [] };
+  const cond = () => [...by.alt, ...by.high];
+  for (const h of hazards) { const r = hazardRelease(h); if (by[r]) by[r].push(h); }
+  const n = (list, one, many) => `${list.length} ${list.length === 1 ? one : many}`;
   let verdict;
-  if (all.length && !hazards.length) verdict = { key: 'ok', tone: 'good', title: 'Safe to start', text: 'Every hazard proposed by the analysis was dismissed as not applicable.' };
+  if (all.length && !hazards.length) verdict = { key: 'ok', tone: 'good', title: 'Yes — work can start', text: 'Every hazard proposed by the analysis was dismissed as not applicable.' };
   else if (!hazards.length) verdict = { key: 'none', tone: 'muted', title: 'Not analysed yet', text: 'Describe the activity, add a photo and run the analysis.' };
-  else if (uncontrolled || level.n === 4) verdict = { key: 'stop', tone: 'bad', title: 'Stop — do not start work', text: uncontrolled ? `${uncontrolled} high-energy ${uncontrolled === 1 ? 'hazard has' : 'hazards have'} no direct control in place.` : 'At least one hazard is still at Level 4.' };
-  else if (overThreshold) verdict = { key: 'controls', tone: 'warn', title: 'Not yet — more controls needed', text: `${overThreshold} ${overThreshold === 1 ? 'hazard is' : 'hazards are'} still at Level 3. Tick the controls you have put in place.` };
-  else verdict = { key: 'ok', tone: 'good', title: 'Safe to start', text: level.n === 2 ? 'All hazards are at Level 2 or below. Keep the controls in place throughout the task.' : 'All hazards are controlled to Level 1.' };
+  else if (by.blocked.length) verdict = { key: 'stop', tone: 'bad', title: 'No — do not start work',
+    text: `${n(by.blocked, 'high-energy hazard has', 'high-energy hazards have')} no direct control in place.`,
+    advice: `Tick a direct control or, as an alternative, at least ${ALT_INDIRECT} indirect controls.` };
+  else if (by.more.length) verdict = { key: 'controls', tone: 'warn', title: 'No — more controls needed',
+    text: `${n(by.more, 'hazard is', 'hazards are')} still above the start threshold.`, advice: 'Tick the controls you have put in place.' };
+  else if (cond().length) verdict = { key: 'cond', tone: 'warn', title: 'Yes — only with supervisor authorisation',
+    text: cond().length === 1
+      ? '1 high-energy hazard is not fully controlled: it relies on indirect controls or its residual risk is still above the start threshold.'
+      : `${cond().length} high-energy hazards are not fully controlled: they rely on indirect controls or their residual risk is still above the start threshold.`,
+    advice: 'The supervisor must authorise the work before it starts.' };
+  else verdict = { key: 'ok', tone: 'good', title: 'Yes — work can start', text: level.n === 2 ? 'All hazards are at Level 2 or below. Keep the controls in place throughout the task.' : 'All hazards are controlled to Level 1.' };
+
+  // the permit: a plain yes / no, why, and (for the conditional yes) who authorised it
+  const yes = verdict.key === 'ok' || verdict.key === 'cond';
+  const auth = verdict.key === 'cond' && plan.permit && plan.permit.authorisedAt ? plan.permit : null;
+  const permit = {
+    answer: verdict.key === 'none' ? null : yes ? 'yes' : 'no',
+    conditional: verdict.key === 'cond',
+    authorised: auth,
+    reasons: [
+      ...by.blocked.map((h) => ({ hazard: h.name, kind: 'blocked', text: 'High energy (STKY) without a direct control' })),
+      ...by.more.map((h) => ({ hazard: h.name, kind: 'more', text: 'still above the start threshold' })),
+      ...by.alt.map((h) => ({ hazard: h.name, kind: 'alt', text: `no direct control — relies on ${indirectTicked(h)} indirect controls` })),
+      ...by.high.map((h) => ({ hazard: h.name, kind: 'high', text: 'direct control in place, residual risk still above the start threshold' })),
+    ],
+  };
   return {
     hazards: hazards.length, dismissed, initial, residual, worst, level, uncontrolled, overThreshold,
     ticked: controls.filter((c) => c.checked).length, controls: controls.length,
     reduction: initial ? Math.round((1 - residual / initial) * 100) : 0,
-    authorised: verdict.key === 'ok', verdict,
+    authorised: yes, verdict, permit,
   };
 }
+
+// Short label of the permit, for pills and lists.
+export const permitLabel = (s) => (s.verdict.key === 'ok' ? 'Yes' : s.verdict.key === 'cond' ? 'Yes — with conditions' : s.verdict.key === 'none' ? 'Draft' : 'No');
 
 // --- plan construction ------------------------------------------------------------
 const ENERGY_IDS = ['gravity', 'motion', 'mechanical', 'electrical', 'pressure', 'sound', 'biological', 'chemical', 'temperature', 'radiation'];
 
 export function newPlan() {
   const now = new Date().toISOString();
-  return { id: uid('risk'), site: { name: '', city: '', equipment: '' }, activity: '', frequency: '', zone: '', photoIds: [], steps: [], analysis: null, createdAt: now, updatedAt: now };
+  return { id: uid('risk'), site: { name: '', city: '', equipment: '' }, activity: '', frequency: '', zone: '', photoIds: [], steps: [], analysis: null, permit: null, createdAt: now, updatedAt: now };
 }
 
 const mkControl = (c) => ({

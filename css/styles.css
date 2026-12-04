@@ -1574,6 +1574,30 @@ html[data-theme="dark"] .rk-bar u { background: #fff; }
 .pdf-btn { color: var(--brand); font-weight: 700; font-size: .68rem; letter-spacing: .03em; }
 .pdf-btn:hover { background: var(--bad-bg); color: var(--brand-dark); }
 
+/* --- risk analysis: work permit (yes / no) ---------------------------------- */
+.rk-permit { flex: 0 0 auto; min-width: 104px; padding: 10px 16px 12px; border-radius: 14px; text-align: center; background: var(--line-soft); color: var(--muted); }
+.rk-permit small { display: block; font-size: .62rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; opacity: .9; }
+.rk-permit b { display: block; margin-top: 5px; font-size: 2.1rem; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+.rk-permit.yes { background: var(--good); color: #fff; }
+.rk-verdict.warn .rk-permit.yes { background: var(--warn); }
+.rk-permit.no { background: var(--bad); color: #fff; }
+.rk-reasons { grid-column: 1 / -1; list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); display: grid; gap: 7px; }
+.rk-reasons li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: .84rem; padding-left: 14px; position: relative; }
+.rk-reasons li::before { content: ''; position: absolute; left: 0; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.rk-reasons li.blocked::before { background: var(--bad); }
+.rk-reasons li b { font-weight: 650; }
+.rk-reasons li span { color: var(--muted); }
+.rk-auth { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.rk-auth .fld { flex: 1; min-width: 220px; margin: 0; }
+.rk-auth-ok { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .9rem; color: #047857; font-weight: 600; }
+.rk-auth-ok .ic { width: 18px; height: 18px; }
+.rk-auth-ok b { color: var(--ink); }
+.rk-open-msg.alt { color: #b45309; }
+.rk-haz.cond { border-color: #f1d9b5; background: #fffdf8; }
+html[data-theme="dark"] .rk-haz.cond { background: rgba(217,119,6,.07); border-color: rgba(217,119,6,.35); }
+html[data-theme="dark"] .rk-permit { background: #23252c; }
+html[data-theme="dark"] .rk-permit.yes { background: var(--good); } html[data-theme="dark"] .rk-verdict.warn .rk-permit.yes { background: var(--warn); } html[data-theme="dark"] .rk-permit.no { background: var(--bad); }
+
 /* ==========================================================================
    v5 — phone app layer. The tool is installed on phones as a home-screen app:
    thumb-reachable navigation, 44px touch targets, lists as cards, bottom
@@ -1730,6 +1754,12 @@ body.sheet-open { overflow: hidden; }
   .att-row > * { min-width: 0; }
   .step-head { flex-wrap: wrap; }
   .step-head input, .step-head textarea { min-width: 0; flex: 1 1 150px; }
+
+  /* work permit: the yes / no badge gets its own full-width row */
+  .rk-verdict-main { flex-direction: column; align-items: stretch; gap: 12px; }
+  .rk-permit { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 10px 16px; }
+  .rk-permit b { margin-top: 0; }
+  .rk-auth .btn { width: 100%; justify-content: center; }
 
   /* overlays clear the tab bar */
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); text-align: center; }
