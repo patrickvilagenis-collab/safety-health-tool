@@ -27,15 +27,18 @@ export const levelFor = (score) => LEVELS.find((l) => score >= l.min);
 export const controlFactor = (c) => (c.direct ? CONTROL_FACTOR.direct : (CONTROL_FACTOR[c.hierarchy] || CONTROL_FACTOR.administrative));
 
 export function hazardResidual(h) {
+  if (h.dismissed) return 0;            // judged not applicable by the user
   let r = h.risk;
   for (const c of h.controls) if (c.checked) r *= controlFactor(c);
   return Math.max(10, Math.round(r));
 }
 // High energy with no direct control ticked = exposure that cannot be released.
-export const hazardUncontrolled = (h) => !!h.highEnergy && !h.controls.some((c) => c.direct && c.checked);
+export const hazardUncontrolled = (h) => !h.dismissed && !!h.highEnergy && !h.controls.some((c) => c.direct && c.checked);
 
 export function planStats(plan) {
-  const hazards = (plan.steps || []).flatMap((s) => s.hazards);
+  const all = (plan.steps || []).flatMap((s) => s.hazards);
+  const hazards = all.filter((h) => !h.dismissed);   // dismissed hazards count as zero risk
+  const dismissed = all.length - hazards.length;
   const initial = hazards.reduce((a, h) => a + h.risk, 0);
   const residual = hazards.reduce((a, h) => a + hazardResidual(h), 0);
   const worst = hazards.reduce((a, h) => Math.max(a, hazardResidual(h)), 0);
@@ -44,12 +47,13 @@ export function planStats(plan) {
   const controls = hazards.flatMap((h) => h.controls);
   const level = levelFor(worst) || LEVELS[3];
   let verdict;
-  if (!hazards.length) verdict = { key: 'none', tone: 'muted', title: 'Not analysed yet', text: 'Describe the activity, add a photo and run the analysis.' };
+  if (all.length && !hazards.length) verdict = { key: 'ok', tone: 'good', title: 'Safe to start', text: 'Every hazard proposed by the analysis was dismissed as not applicable.' };
+  else if (!hazards.length) verdict = { key: 'none', tone: 'muted', title: 'Not analysed yet', text: 'Describe the activity, add a photo and run the analysis.' };
   else if (uncontrolled || level.n === 4) verdict = { key: 'stop', tone: 'bad', title: 'Stop — do not start work', text: uncontrolled ? `${uncontrolled} high-energy ${uncontrolled === 1 ? 'hazard has' : 'hazards have'} no direct control in place.` : 'At least one hazard is still at Level 4.' };
   else if (overThreshold) verdict = { key: 'controls', tone: 'warn', title: 'Not yet — more controls needed', text: `${overThreshold} ${overThreshold === 1 ? 'hazard is' : 'hazards are'} still at Level 3. Tick the controls you have put in place.` };
   else verdict = { key: 'ok', tone: 'good', title: 'Safe to start', text: level.n === 2 ? 'All hazards are at Level 2 or below. Keep the controls in place throughout the task.' : 'All hazards are controlled to Level 1.' };
   return {
-    hazards: hazards.length, initial, residual, worst, level, uncontrolled, overThreshold,
+    hazards: hazards.length, dismissed, initial, residual, worst, level, uncontrolled, overThreshold,
     ticked: controls.filter((c) => c.checked).length, controls: controls.length,
     reduction: initial ? Math.round((1 - residual / initial) * 100) : 0,
     authorised: verdict.key === 'ok', verdict,
@@ -61,7 +65,7 @@ const ENERGY_IDS = ['gravity', 'motion', 'mechanical', 'electrical', 'pressure',
 
 export function newPlan() {
   const now = new Date().toISOString();
-  return { id: uid('risk'), activity: '', frequency: '', zone: '', photoIds: [], steps: [], analysis: null, createdAt: now, updatedAt: now };
+  return { id: uid('risk'), site: { name: '', city: '', equipment: '' }, activity: '', frequency: '', zone: '', photoIds: [], steps: [], analysis: null, createdAt: now, updatedAt: now };
 }
 
 const mkControl = (c) => ({
@@ -191,8 +195,9 @@ export function rulesPlan({ activity = '', zone = '' }) {
 
 // --- sample plans for the demo data set ---------------------------------------------
 // tick(plan, fn): mark controls as in place according to fn(control, hazard).
-function sample(activity, zone, frequency, daysAgo, pick) {
+function sample(site, activity, zone, frequency, daysAgo, pick) {
   const p = newPlan();
+  p.site = site;
   const when = new Date(Date.now() - daysAgo * 86400000).toISOString();
   p.activity = activity; p.zone = zone; p.frequency = frequency; p.createdAt = when; p.updatedAt = when;
   const raw = rulesPlan({ activity, zone });
@@ -203,8 +208,8 @@ function sample(activity, zone, frequency, daysAgo, pick) {
 }
 export function samplePlans() {
   return [
-    sample('Access the machine room through the roof hatch and ladder, then inspect and adjust the brake on the traction machine. Annual maintenance, two technicians.', 'machine_room', 'Once a year', 1, () => true),
-    sample('Service the door operator from the car top on an MRL lift: clean the track, check belt tension and travel on inspection to check each landing door lock.', 'car_top', 'Monthly', 3, (c, h, i) => c.direct ? i === 0 : i < 3),
-    sample('Remove three steps at the lower landing of the escalator and lubricate the step chain before the shopping centre opens.', 'escalator', 'Quarterly', 6, () => false),
+    sample({ name: 'Residencial Gran Vía 21', city: 'Madrid', equipment: 'EQ204417' }, 'Access the machine room through the roof hatch and ladder, then inspect and adjust the brake on the traction machine. Annual maintenance, two technicians.', 'machine_room', 'Once a year', 1, () => true),
+    sample({ name: 'Torre Alexanderplatz 3', city: 'Berlin', equipment: 'EQ208830' }, 'Service the door operator from the car top on an MRL lift: clean the track, check belt tension and travel on inspection to check each landing door lock.', 'car_top', 'Monthly', 3, (c, h, i) => c.direct ? i === 0 : i < 3),
+    sample({ name: 'Centro Commerciale Via Torino 14', city: 'Milano', equipment: 'EQ201902' }, 'Remove three steps at the lower landing of the escalator and lubricate the step chain before the shopping centre opens.', 'escalator', 'Quarterly', 6, () => false),
   ];
 }

@@ -20,6 +20,13 @@ const FREQUENCIES = ['One-off', 'Daily', 'Weekly', 'Monthly', 'Quarterly', 'Once
 const zoneLabel = (id) => (ZONES.find((z) => z[0] === id) || [null, ''])[1];
 const energyOf = (id) => ENERGY_TYPES.find((e) => e.id === id) || { icon: '', label: id };
 
+// Ask the model to write the plan in the interface language (English needs no hint).
+const AI_LANG = { es: 'Spanish', de: 'German', fr: 'French', it: 'Italian' };
+function aiLanguageHint() {
+  const name = AI_LANG[(document.documentElement.lang || 'en').slice(0, 2)];
+  return name ? `\n\nWrite the whole plan in ${name}.` : '';
+}
+
 let _plans = [];
 let _saveTimer = null;
 
@@ -37,6 +44,7 @@ function persist(plan) {
     const s2 = document.getElementById('rkSaved'); if (s2 && plan) s2.textContent = 'Saved · ' + fmtDateTime(plan.updatedAt);
   }, 400);
 }
+const siteOf = (p) => { const st = p.site || {}; return [st.name, st.city].filter(Boolean).join(' · '); };
 const titleOf = (p) => { const t = (p.activity || '').trim(); return t ? (t.length > 78 ? t.slice(0, 77) + '…' : t) : 'Untitled risk analysis'; };
 
 // =========================== list ===================================================
@@ -61,11 +69,11 @@ export async function renderRisk(root) {
     </section>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Activity</th><th>Work area</th><th>Updated</th><th class="num">Risk (initial → residual)</th><th>Level</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Activity</th><th>Installation</th><th>Updated</th><th class="num">Risk (initial → residual)</th><th>Level</th><th>Status</th><th></th></tr></thead>
         <tbody id="rkRows">${rows.map(({ p, s }) => `
           <tr class="rowlink" data-id="${p.id}">
-            <td><b>${esc(titleOf(p))}</b><div class="sub">${s.hazards ? `${s.hazards} hazards · ${s.ticked}/${s.controls} controls in place` : 'Not analysed yet'}</div></td>
-            <td>${esc(zoneLabel(p.zone) || '—')}</td>
+            <td><b>${esc(titleOf(p))}</b><div class="sub">${s.hazards || s.dismissed ? `${s.hazards} hazards · ${s.ticked}/${s.controls} controls in place${s.dismissed ? ` · ${s.dismissed} dismissed` : ''}` : 'Not analysed yet'}</div></td>
+            <td>${esc(siteOf(p) || '—')}<div class="sub">${esc(zoneLabel(p.zone) || '')}</div></td>
             <td class="nowrap">${fmtDate(p.updatedAt)}</td>
             <td class="num nowrap">${s.hazards ? `${s.initial} → <b>${s.residual}</b>` : '—'}</td>
             <td>${s.hazards ? `<span class="rk-lvl ${s.level.tone}">${s.level.label}</span>` : '—'}</td>
@@ -114,11 +122,20 @@ export async function renderRiskPlan(root, { id }) {
     </div>
 
     <section class="card">
-      <h3>1 · Describe the activity</h3>
+      <h3>1 · Where is the installation?</h3>
+      <div class="grid2">
+        <label class="fld"><span>Site / building or address</span><input id="rkSite" value="${esc((plan.site || {}).name || '')}" placeholder="e.g. Residencial Gran Vía 21"/></label>
+        <label class="fld"><span>City</span><input id="rkCity" value="${esc((plan.site || {}).city || '')}" placeholder="e.g. Madrid"/></label>
+        <label class="fld"><span>Equipment / Comm. number <span class="opt">(optional)</span></span><input id="rkEquip" value="${esc((plan.site || {}).equipment || '')}" placeholder="e.g. EQ204417"/></label>
+        <label class="fld"><span>Work area</span><select id="rkZone"><option value="">—</option>${ZONES.map(([v, l]) => `<option value="${v}" ${plan.zone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>2 · Describe the activity</h3>
       <label class="fld"><span>What are you going to do? Write it in your own words.</span>
         <textarea id="rkActivity" rows="4" placeholder="Example: I need to access the machine room through the roof hatch and adjust the brake on the traction machine. Two technicians, the lift stays out of service.">${esc(plan.activity)}</textarea></label>
       <div class="grid2 rk-meta">
-        <label class="fld"><span>Work area</span><select id="rkZone"><option value="">—</option>${ZONES.map(([v, l]) => `<option value="${v}" ${plan.zone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="fld"><span>Frequency</span><select id="rkFreq"><option value="">—</option>${FREQUENCIES.map((f) => `<option ${plan.frequency === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
       </div>
       <div class="fld"><span>Photo of the work area <span class="opt">(car roof, machine room, pit… up to 4)</span></span>
@@ -126,7 +143,7 @@ export async function renderRiskPlan(root, { id }) {
         <label class="photo-add" id="rkPhotoAdd">${icons.camera} Add photo<input type="file" accept="image/*" capture="environment" hidden id="rkPhotoInput"></label>
       </div>
       <div class="rk-run">
-        <button class="btn primary" id="rkAnalyse">${icons.intel} Analyse with AI</button>
+        <button class="btn primary" id="rkAnalyse">${icons.intel} <span>${plan.steps.length ? 'Analyse again' : 'Analyse with AI'}</span></button>
         <span class="rk-ai-state" id="rkAiState">Checking the AI service…</span>
       </div>
     </section>
@@ -136,6 +153,10 @@ export async function renderRiskPlan(root, { id }) {
   const $ = (sel) => root.querySelector(sel);
   const act = $('#rkActivity');
   act.addEventListener('input', () => { plan.activity = act.value; persist(plan); });
+  plan.site = plan.site || { name: '', city: '', equipment: '' };
+  for (const [sel, key] of [['#rkSite', 'name'], ['#rkCity', 'city'], ['#rkEquip', 'equipment']]) {
+    $(sel).addEventListener('input', (e) => { plan.site[key] = e.target.value; persist(plan); });
+  }
   $('#rkZone').addEventListener('change', (e) => { plan.zone = e.target.value; persist(plan); });
   $('#rkFreq').addEventListener('change', (e) => { plan.frequency = e.target.value; persist(plan); });
   $('#rkDelete').addEventListener('click', async () => {
@@ -180,9 +201,8 @@ export async function renderRiskPlan(root, { id }) {
     ai = st;
     const elS = $('#rkAiState'); if (!elS) return;
     elS.className = 'rk-ai-state ' + (st.enabled ? 'on' : 'off');
-    elS.textContent = st.enabled
-      ? `AI ready · ${st.model} reads your text and photos`
-      : st.reason === 'no_backend' ? 'No server connected — the built-in rule library will be used (photos are not analysed).'
+    if (st.enabled) { elS.innerHTML = `AI ready · your text and photos will be analysed <span data-no-i18n>(${esc(st.model)})</span>`; return; }
+    elS.textContent = st.reason === 'no_backend' ? 'No server connected — the built-in rule library will be used (photos are not analysed).'
         : st.reason === 'unreachable' ? 'The server is not reachable right now — the built-in rule library will be used.'
           : 'AI is not configured on the server — the built-in rule library will be used (photos are not analysed).';
   });
@@ -190,17 +210,18 @@ export async function renderRiskPlan(root, { id }) {
   // --- analysis -----------------------------------------------------------------
   $('#rkAnalyse').addEventListener('click', async () => {
     const text = (plan.activity || '').trim();
+    if (!siteOf(plan)) { toast('Tell us first where the installation is (site or city).', 'bad'); $('#rkSite').focus(); return; }
     if (text.length < 10) { toast('Describe the activity first (at least one sentence).', 'bad'); act.focus(); return; }
     if (plan.steps.length && !(await confirmDialog('Run the analysis again? The current hazards and ticked controls will be replaced.'))) return;
     const btn = $('#rkAnalyse'); btn.disabled = true;
-    const label = btn.innerHTML;
     let raw = null, source = 'rules', model = null, note = '';
     if (ai.enabled) {
-      btn.innerHTML = 'Analysing text and photos… this can take up to a minute';
+      btn.innerHTML = '<span>Analysing text and photos… this can take up to a minute</span>';
       $('#rkResult').innerHTML = '<div class="card rk-wait"><div class="rk-spinner"></div><div><b>The AI is studying the activity and the work area.</b><br><span class="muted">Identifying job steps, energy sources and the controls that apply.</span></div></div>';
       try {
         const images = (plan.photoIds || []).map((pid) => photoCache[pid]).filter(Boolean);
-        const res = await sync.aiRiskAnalysis({ activity: text, frequency: plan.frequency, zone: zoneLabel(plan.zone), images });
+        const where = [zoneLabel(plan.zone), siteOf(plan)].filter(Boolean).join(' — ');
+        const res = await sync.aiRiskAnalysis({ activity: text + aiLanguageHint(), frequency: plan.frequency, zone: where, images });
         raw = res.plan; source = 'ai'; model = res.model;
       } catch (err) {
         note = err.message || 'The AI service failed.';
@@ -210,7 +231,7 @@ export async function renderRiskPlan(root, { id }) {
     plan.steps = buildSteps(raw.steps);
     plan.analysis = { source, model, at: new Date().toISOString(), summary: raw.summary || '', photoObservations: raw.photoObservations || [], note };
     persist(plan);
-    btn.disabled = false; btn.innerHTML = label.replace('Analyse with AI', 'Analyse again');
+    btn.disabled = false; btn.innerHTML = `${icons.intel} <span>Analyse again</span>`;
     paintResult();
     if (source === 'ai') toast('AI analysis complete', 'good');
     else toast(note ? 'AI unavailable — used the built-in rules instead' : 'Plan generated with the built-in rules', note ? 'bad' : 'info');
@@ -224,6 +245,22 @@ export async function renderRiskPlan(root, { id }) {
   }
 
   function hazardHTML(h) {
+    if (h.dismissed) {
+      const en0 = energyOf(h.energy);
+      return `
+      <div class="rk-haz dismissed" data-haz="${h.id}">
+        <div class="rk-haz-head">
+          <div class="rk-haz-name"><b><s>${esc(h.name)}</s></b>
+            <div class="rk-haz-tags"><span class="rk-energy">${en0.icon} ${esc(en0.label)}</span><span class="rk-na">Not applicable</span></div>
+          </div>
+          <div class="rk-score good"><small>RISK</small><span><s>${h.risk}</s> <b>0</b></span><em>Dismissed</em></div>
+        </div>
+        <div class="rk-add">
+          <input type="text" value="${esc(h.dismissed.reason || '')}" placeholder="Why does it not apply here? (optional)" data-reason="${h.id}" aria-label="Reason"/>
+          <button class="btn small" data-restore="${h.id}">Restore hazard</button>
+        </div>
+      </div>`;
+    }
     const res = hazardResidual(h), lvl = levelFor(res), en = energyOf(h.energy), open = hazardUncontrolled(h);
     const pct = Math.max(4, Math.round((res / 400) * 100));
     return `
@@ -232,10 +269,13 @@ export async function renderRiskPlan(root, { id }) {
           <div class="rk-haz-name"><b>${esc(h.name)}</b>
             <div class="rk-haz-tags"><span class="rk-energy">${en.icon} ${esc(en.label)}</span>${h.highEnergy ? '<span class="rk-he">High energy</span>' : ''}<span class="rk-sev">${esc(SEVERITY_LABEL[h.severity] || '')}</span></div>
           </div>
-          <div class="rk-score ${lvl.tone}"><small>RISK</small><span>${res < h.risk ? `<s>${h.risk}</s> ` : ''}<b>${res}</b></span><em>${lvl.label}</em></div>
+          <div class="rk-haz-side">
+            <div class="rk-score ${lvl.tone}"><small>RISK</small><span>${res < h.risk ? `<s>${h.risk}</s> ` : ''}<b>${res}</b></span><em>${lvl.label}</em></div>
+            <button class="linklike rk-dismiss" data-dismiss="${h.id}" title="The analysis got this wrong — remove this hazard">Not applicable</button>
+          </div>
         </div>
         <div class="rk-bar"><i class="${lvl.tone}" style="width:${pct}%"></i><u style="left:${(START_THRESHOLD / 400) * 100}%" title="Start threshold"></u></div>
-        ${open ? '<p class="rk-open-msg">High energy with no direct control in place. Tick at least one <b>Direct</b> control before starting.</p>' : ''}
+        ${open ? '<p class="rk-open-msg">High energy with no direct control in place. Tick at least one Direct control before starting.</p>' : ''}
         <div class="rk-ctls">
           ${h.controls.map((c) => `
             <label class="rk-ctl ${c.checked ? 'on' : ''}">
@@ -248,7 +288,7 @@ export async function renderRiskPlan(root, { id }) {
         </div>
         <div class="rk-add">
           <input type="text" placeholder="Add another control or action…" data-newtx="${h.id}" aria-label="New control"/>
-          <select data-newkind="${h.id}" aria-label="Control type"><option value="direct">Direct (engineering)</option><option value="engineering">Indirect · Engineering</option><option value="administrative" selected>Indirect · Admin</option><option value="ppe">Indirect · PPE</option></select>
+          <select data-newkind="${h.id}" aria-label="Type"><option value="direct">Direct (engineering)</option><option value="engineering">Indirect · Engineering</option><option value="administrative" selected>Indirect · Admin</option><option value="ppe">Indirect · PPE</option></select>
           <button class="btn small" data-addctl="${h.id}">Add</button>
         </div>
       </div>`;
@@ -264,23 +304,23 @@ export async function renderRiskPlan(root, { id }) {
       <section class="rk-verdict ${s.verdict.tone}" id="rkVerdict">
         <div class="rk-verdict-main">
           <div class="rk-verdict-lvl">${s.level.label}</div>
-          <div><h2>${esc(s.verdict.title)}</h2><p>${esc(s.verdict.text)}${s.verdict.key === 'ok' ? '' : ' ' + esc(s.level.advice)}</p></div>
+          <div><h2>${esc(s.verdict.title)}</h2><p><span>${esc(s.verdict.text)}</span>${s.verdict.key === 'ok' ? '' : ` <span>${esc(s.level.advice)}</span>`}</p></div>
         </div>
         <div class="rk-meter">
           <div class="rk-meter-nums"><span>Initial <b>${s.initial}</b></span><span>Residual <b>${s.residual}</b></span><span class="rk-meter-cut">−${s.reduction}%</span></div>
           <div class="rk-meter-bar"><i style="width:${s.initial ? Math.max(3, Math.round((s.residual / s.initial) * 100)) : 0}%"></i></div>
-          <div class="rk-meter-chips"><span>${s.hazards} hazards</span><span>${s.ticked}/${s.controls} controls in place</span><span class="${s.uncontrolled ? 'bad' : 'good'}">${s.uncontrolled} high-energy without direct control</span></div>
+          <div class="rk-meter-chips"><span>${s.hazards} hazards</span>${s.dismissed ? `<span>${s.dismissed} dismissed</span>` : ''}<span>${s.ticked}/${s.controls} controls in place</span><span class="${s.uncontrolled ? 'bad' : 'good'}">${s.uncontrolled} high-energy without direct control</span></div>
         </div>
       </section>
 
       <section class="card rk-ai-card">
-        <div class="card-head"><h3>2 · What the analysis found</h3><span class="rk-src ${a.source === 'ai' ? 'ai' : ''}">${src}</span></div>
+        <div class="card-head"><h3>3 · What the analysis found</h3><span class="rk-src ${a.source === 'ai' ? 'ai' : ''}">${src}</span></div>
         ${a.note ? `<p class="rk-note">AI analysis failed: ${esc(a.note)} The built-in rules were used instead.</p>` : ''}
         ${a.summary ? `<p class="rk-summary">${esc(a.summary)}</p>` : ''}
         ${(a.photoObservations || []).length ? `<div class="rk-obs"><b>Seen in the photo</b><ul>${a.photoObservations.map((o) => `<li>${esc(o)}</li>`).join('')}</ul></div>` : ''}
       </section>
 
-      <div class="rk-legend"><b>3 · Tick the controls that are in place.</b> A <span class="rk-tag direct">Direct</span> control targets the energy itself and still works if someone makes a mistake (−${Math.round((1 - CONTROL_FACTOR.direct) * 100)}%). <span class="rk-tag indirect">Indirect</span> controls help but cannot release a high-energy hazard on their own. Work may start when every hazard is below ${START_THRESHOLD}.</div>
+      <div class="rk-legend"><b>4 · Tick the controls that are in place.</b> <span class="rk-tag direct">Direct</span> controls act on the energy itself and still work if someone makes a mistake (−${Math.round((1 - CONTROL_FACTOR.direct) * 100)}%). <span class="rk-tag indirect">Indirect</span> controls help but cannot release a high-energy hazard on their own. Work may start when every hazard is below ${START_THRESHOLD}. If a hazard does not apply here, mark it <b>Not applicable</b> and its risk drops to 0.</div>
 
       ${plan.steps.map((st, i) => `
         <section class="card rk-step">
@@ -296,7 +336,23 @@ export async function renderRiskPlan(root, { id }) {
       if (c) { c.checked = cb.checked; persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); return; }
     }
   });
-  $('#rkResult').addEventListener('click', (e) => {
+  const findHazard = (hid) => { for (const st of plan.steps) { const h = st.hazards.find((x) => x.id === hid); if (h) return h; } return null; };
+  const repaint = () => { persist(plan); const y = window.scrollY; paintResult(); window.scrollTo(0, y); };
+  $('#rkResult').addEventListener('input', (e) => {
+    const r = e.target.closest('[data-reason]'); if (!r) return;
+    const h = findHazard(r.dataset.reason); if (h && h.dismissed) { h.dismissed.reason = r.value; persist(plan); }
+  });
+  $('#rkResult').addEventListener('click', async (e) => {
+    const dis = e.target.closest('[data-dismiss]');
+    if (dis) {
+      const h = findHazard(dis.dataset.dismiss); if (!h) return;
+      if (h.highEnergy && !(await confirmDialog('This is a high-energy hazard. Mark it as not applicable to this job? Its risk will count as 0.'))) return;
+      const me = sync.currentUser();
+      h.dismissed = { reason: '', at: new Date().toISOString(), by: me ? me.username : '' };
+      repaint(); return;
+    }
+    const rs = e.target.closest('[data-restore]');
+    if (rs) { const h = findHazard(rs.dataset.restore); if (h) { h.dismissed = null; repaint(); } return; }
     const add = e.target.closest('[data-addctl]'); if (!add) return;
     const hid = add.dataset.addctl;
     const tx = root.querySelector(`[data-newtx="${hid}"]`), kind = root.querySelector(`[data-newkind="${hid}"]`);

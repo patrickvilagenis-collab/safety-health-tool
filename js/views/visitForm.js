@@ -9,6 +9,7 @@ import { getTemplate, ANSWERS, WORK_TYPES, EMPLOYEE_TYPES, INSTALLATION_TYPES,
 import { el, esc, fmtDateTime, toast, fileToCompressedDataURL, confirmDialog } from '../utils.js';
 import { openHumbleInquiry } from '../humbleInquiry.js';
 import { hazardWheelSVG } from '../hazardWheel.js';
+import { openVisitPdf } from '../visitPdf.js';
 
 let _saveTimer = null;
 let _visit = null;
@@ -58,6 +59,7 @@ function paint() {
       <div class="form-head-actions">
         <div class="score-chip ${s.score == null ? 'muted' : s.score >= 90 ? 'good' : s.score >= 75 ? 'warn' : 'bad'}">
           <b>${s.score == null ? '—' : s.score + '%'}</b><span>compliance</span></div>
+        <button class="btn" id="pdfBtn" title="Open the visit report (PDF)">PDF report</button>
         <button class="btn" id="humbleBtn" title="Humble Inquiry — how to ask">How to ask</button>
         ${v.status === 'draft'
           ? '<button class="btn primary" id="submitBtn">Submit visit</button>'
@@ -128,6 +130,8 @@ function paint() {
   if (t.hasActions) buildActions();
   buildNav();
   bindHeader();
+  const pb = _root.querySelector('#pdfBtn');
+  if (pb) pb.addEventListener('click', async () => { await scheduleSave(true); openVisitPdf(_visit.id); });
   const hb = _root.querySelector('#humbleBtn');
   if (hb) hb.addEventListener('click', openHumbleInquiry);
 }

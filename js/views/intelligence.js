@@ -102,7 +102,7 @@ export async function renderIntelligence(root) {
       </div>
       <div class="card">
         <h3>What predicts a SIF in your data</h3>
-        <p class="hint">Model weights — <b style="color:var(--bad)">red increases</b> predicted SIF risk, <b style="color:var(--good)">green decreases</b> it.</p>
+        <p class="hint">Model weights — <b style="color:var(--bad)">red = higher predicted SIF risk</b>, <b style="color:var(--good)">green = lower</b>.</p>
         ${driverBars(topDrivers)}
       </div>
     </section>

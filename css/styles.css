@@ -1561,3 +1561,15 @@ html[data-theme="dark"] .rk-bar u { background: #fff; }
   .rk-add input { flex-basis: 100%; }
 }
 #rkPhotoAdd { align-self: flex-start; }
+
+/* risk: dismiss a hazard as not applicable */
+.rk-haz-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+.rk-dismiss { font-size: .72rem; color: var(--muted); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.rk-dismiss:hover { color: var(--bad); }
+.rk-haz.dismissed { background: var(--line-soft); border-style: dashed; }
+.rk-haz.dismissed .rk-haz-name b { color: var(--muted); font-weight: 600; }
+.rk-na { font-size: .68rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--good-bg); color: #047857; }
+
+/* PDF report button in lists */
+.pdf-btn { color: var(--brand); font-weight: 700; font-size: .68rem; letter-spacing: .03em; }
+.pdf-btn:hover { background: var(--bad-bg); color: var(--brand-dark); }

@@ -19,6 +19,7 @@ import { renderAccimap } from './views/accimap.js';
 import { renderRisk, renderRiskPlan } from './views/risk.js';
 import { icons } from './icons.js';
 import { initInstall } from './install.js';
+import { initI18n } from './i18n.js';
 
 const NAV_GROUPS = [
   ['Overview', [
@@ -43,7 +44,7 @@ const NAV_GROUPS = [
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 
 function shell() {
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const today = new Date().toLocaleDateString(document.documentElement.lang || undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   document.getElementById('app').innerHTML = `
     <aside class="sidebar">
       <div class="brand">
@@ -58,7 +59,7 @@ function shell() {
     </aside>
     <main class="content">
       <header class="topbar">
-        <div class="tb-crumb"><span id="tbSection">Dashboard</span><span class="tb-date">${today}</span></div>
+        <div class="tb-crumb"><span id="tbSection">Dashboard</span><span class="tb-date" data-no-i18n>${today}</span></div>
         <div class="tb-search">
           <span class="tb-search-ic">${icons.search}</span>
           <input id="globalSearch" placeholder="Search visits, accidents, OLEs, actions…" autocomplete="off" aria-label="Search across the platform"/>
@@ -242,6 +243,7 @@ function showStorageNotice() {
 }
 
 async function boot() {
+  await initI18n();   // interface language first, so the login screen is translated too
   // Access gate: when a backend is configured, require a valid login first.
   if (sync.enabled()) {
     const session = await sync.checkSession();

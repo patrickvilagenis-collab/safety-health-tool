@@ -1,5 +1,7 @@
 // utils.js — small helpers shared across views.
 
+import { tr } from './i18n.js';
+
 export const uid = (p = 'id') =>
   `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -9,14 +11,14 @@ export function fmtDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (isNaN(d)) return iso;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+  return d.toLocaleDateString(document.documentElement.lang || undefined, { year: 'numeric', month: 'short', day: '2-digit' });
 }
 
 export function fmtDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (isNaN(d)) return iso;
-  return d.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(document.documentElement.lang || undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 export function daysBetween(a, b = new Date()) {
@@ -30,7 +32,7 @@ export function monthKey(iso) {
 
 export function monthLabel(key) {
   const [y, m] = key.split('-');
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+  return new Date(y, m - 1, 1).toLocaleDateString(document.documentElement.lang || undefined, { month: 'short', year: '2-digit' });
 }
 
 // Minimal HTML escaping for user-entered text rendered via innerHTML.
@@ -121,5 +123,5 @@ export function toast(msg, tone = 'info') {
 }
 
 export function confirmDialog(message) {
-  return Promise.resolve(window.confirm(message));
+  return Promise.resolve(window.confirm(tr(message)));
 }

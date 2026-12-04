@@ -4,6 +4,7 @@ import { store, seedDemoData } from '../store.js';
 import { db } from '../db.js';
 import * as sync from '../sync.js';
 import { download, toast, confirmDialog, esc } from '../utils.js';
+import { LANGS, getLang, setLang, tr } from '../i18n.js';
 
 export async function renderSettings(root) {
   const [visits, actions, photos] = await Promise.all([store.visits(), store.actions(), db.all('photos')]);
@@ -20,6 +21,12 @@ export async function renderSettings(root) {
       <div class="kpi"><div class="kpi-val">${photos.length}</div><div class="kpi-lbl">Photos</div></div>
       <div class="kpi"><div class="kpi-val">${navigator.onLine ? 'Online' : 'Offline'}</div><div class="kpi-lbl">Connectivity</div></div>
     </section>
+
+    <div class="card">
+      <h3>Language</h3>
+      <p class="hint">Language of the interface and of the PDF reports. Text typed by users is shown as it was written.</p>
+      <select id="langSel" class="select" aria-label="Language" data-no-i18n>${LANGS.map((l) => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${l.label}</option>`).join('')}</select>
+    </div>
 
     <div class="card">
       <h3>Account</h3>
@@ -127,6 +134,13 @@ export async function renderSettings(root) {
     } catch { toast('Invalid backup file', 'bad'); }
   });
 
+  root.querySelector('#langSel').addEventListener('change', async (e) => {
+    await setLang(e.target.value);
+    const d = document.querySelector('.tb-date');
+    if (d) d.textContent = new Date().toLocaleDateString(e.target.value, { weekday: 'short', day: 'numeric', month: 'short' });
+    toast('Language updated', 'good');
+  });
+
   const loadSample = root.querySelector('#loadSample');
   if (loadSample) loadSample.addEventListener('click', async () => {
     if (!(await confirmDialog(onServer ? 'Load sample data and upload it to the server?' : 'Load sample data?'))) return;
@@ -202,7 +216,7 @@ async function bindUsers(root) {
       try { await sync.users.remove(del.dataset.del); toast('User deleted'); refresh(); }
       catch { toast('Could not delete', 'bad'); }
     } else if (pw) {
-      const np = prompt(`New password for “${pw.dataset.pw}”:`);
+      const np = prompt(tr(`New password for “${pw.dataset.pw}”:`));
       if (!np) return;
       try { await sync.users.setPassword(pw.dataset.pw, np); toast('Password updated', 'good'); }
       catch { toast('Could not update password', 'bad'); }
